@@ -377,7 +377,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         }
         if (!autoFullscreenDone) {
             autoFullscreenDone = true
-            if (Settings.openFullscreen(this) && p.fields.isEmpty()) setFullscreen(true)
+            setFullscreen(true)   // always opens full screen: tap the page to show the tools
         }
     }
 

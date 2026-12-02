@@ -75,13 +75,8 @@ class SettingsActivity : BaseActivity() {
         amoled.isChecked = Themes.amoled(this)
         amoled.setOnCheckedChangeListener { _, on -> Themes.setAmoled(this, on); recreate() }
 
-        val fullscreen = findViewById<MaterialSwitch>(R.id.openFullscreen)
-        fullscreen.isChecked = Settings.openFullscreen(this)
-        fullscreen.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(Settings.OPEN_FULLSCREEN, on).apply() }
-
         for ((id, icon, hue) in listOf(
             Triple(R.id.secAppearance, R.drawable.ic_night, IconTiles.Hue.VIOLET),
-            Triple(R.id.secViewer, R.drawable.ic_pdf, IconTiles.Hue.BLUE),
             Triple(R.id.secScanner, R.drawable.ic_camera, IconTiles.Hue.TEAL),
             Triple(R.id.secOcr, R.drawable.ic_ocr, IconTiles.Hue.ORANGE),
             Triple(R.id.secTranslate, R.drawable.ic_web, IconTiles.Hue.CYAN),
