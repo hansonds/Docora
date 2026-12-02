@@ -52,6 +52,8 @@ class PdfDocView @JvmOverloads constructor(
         fun onViewportChanged() {}
         /** Any tap on the document (before it is handled). */
         fun onAnyTap() {}
+        /** A tap that landed on nothing (no item, field or selection): used to show / hide the bars. */
+        fun onEmptyTap() {}
         /** Return true to swallow a tap at (x, y) completely (e.g. a tap next to the typing box). */
         fun consumeTap(x: Float, y: Float): Boolean = false
         /** A pen stroke or shape was just drawn. */
@@ -1398,5 +1400,6 @@ class PdfDocView @JvmOverloads constructor(
                 return
             }
         }
+        listener?.onEmptyTap()
     }
 }

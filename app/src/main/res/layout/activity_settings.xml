@@ -135,7 +135,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Only the document is shown. Tap the page, then the exit button, to get the editing tools."
+                        android:text="Only the document is shown. Tap the page once to show the tools, and tap again to hide them."
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>

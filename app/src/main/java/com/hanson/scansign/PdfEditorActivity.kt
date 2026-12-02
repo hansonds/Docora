@@ -77,13 +77,10 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private lateinit var topBar: View
     private lateinit var dock: View
     private lateinit var editorRoot: View
-    private lateinit var btnExitFull: View
-    private lateinit var btnFullTranslate: View
     private var fullscreen = false
     /** Full screen is applied automatically only when the file is first opened. */
     private var autoFullscreenDone = false
     private var recordedOpen = false
-    private val hideExit = Runnable { fade(btnExitFull, false); fade(btnFullTranslate, false) }
     private val hidePill = Runnable { if (fullscreen) fade(pagePill, false) }
     private lateinit var fieldEditor: EditText
     /** Field being typed into in place. */
@@ -156,8 +153,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         topBar = findViewById(R.id.topBar)
         dock = findViewById(R.id.dock)
         editorRoot = findViewById(R.id.editorRoot)
-        btnExitFull = findViewById(R.id.btnExitFull)
-        btnFullTranslate = findViewById(R.id.btnFullTranslate)
         fieldEditor = findViewById(R.id.fieldEditor)
         fieldEditor.setOnEditorActionListener { _, action, _ ->
             if (action == EditorInfo.IME_ACTION_NEXT) { nextField(); true }
@@ -183,8 +178,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         findViewById<View>(R.id.btnUndo).setOnClickListener { undo() }
         findViewById<View>(R.id.btnRedo).setOnClickListener { redo() }
         findViewById<View>(R.id.btnFullscreen).setOnClickListener { setFullscreen(true) }
-        btnExitFull.setOnClickListener { setFullscreen(false) }
-        btnFullTranslate.setOnClickListener { btnExitFull.removeCallbacks(hideExit); hideExit.run(); translatePage() }
         setupFind()
         // keep pages clear of the floating bars and float the controls just above the dock
         val relayoutChrome = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> editorRoot.post { updateChrome() } }
@@ -218,7 +211,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
                 typing != null -> finishTyping(true)
                 searching -> closeFind()
                 betaMode -> exitBeta()
-                fullscreen && !fromOtherApp -> setFullscreen(false)
                 else -> confirmLeave()
             }
         })
@@ -585,10 +577,20 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         return true
     }
 
+    /** True when the current tap was used to close typing / a form field, so it doesn't also toggle the bars. */
+    private var tapClosedEdit = false
+
     override fun onAnyTap() {
+        tapClosedEdit = typing != null || editingWidget != null
         if (typing != null) finishTyping(true)
         if (editingWidget != null) commitEdit()
-        if (fullscreen) flashExit()
+    }
+
+    /** Like other readers: one tap on the page shows the bars, another tap hides them again. */
+    override fun onEmptyTap() {
+        if (tapClosedEdit) { tapClosedEdit = false; return }
+        if (pdf == null || betaMode || searching || typing != null) return
+        setFullscreen(!fullscreen)
     }
 
     // ---------------- Edit PDF (beta) ----------------
@@ -1779,20 +1781,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         return t.bottom > 0 || t.left > 0 || t.right > 0
     }
 
-    private fun flashExit() {
-        for (v in listOf(btnFullTranslate, btnExitFull)) {
-            val appearing = v.visibility != View.VISIBLE
-            fade(v, true)
-            // a gentle grow as they appear
-            if (appearing) {
-                v.scaleX = 0.85f; v.scaleY = 0.85f
-                v.animate().scaleX(1f).scaleY(1f).setInterpolator(android.view.animation.OvershootInterpolator(1.2f)).setDuration(220)
-            }
-        }
-        btnExitFull.removeCallbacks(hideExit)
-        btnExitFull.postDelayed(hideExit, 2600)
-    }
-
     /** Full-screen reading: hides the bars, controls and the phone's status/navigation bars. */
     private fun setFullscreen(on: Boolean) {
         if (on == fullscreen) return
@@ -1824,16 +1812,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         fade(undoBox, !on && ready)
         pagePill.removeCallbacks(hidePill)
         fade(pagePill, !on && ready)
-        if (on) {
-            flashExit()
-            hintOnce("fs_hint3", "Full screen — tap the page to show the translate and exit buttons")
-        } else {
-            btnExitFull.removeCallbacks(hideExit)
-            btnExitFull.animate().cancel()
-            btnExitFull.visibility = View.GONE
-            btnFullTranslate.animate().cancel()
-            btnFullTranslate.visibility = View.GONE
-        }
+        if (on) hintOnce("fs_hint4", "Tap the page to show or hide the tools")
         updateChrome()
     }
 
