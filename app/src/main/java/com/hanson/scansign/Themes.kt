@@ -97,11 +97,30 @@ open class BaseActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Full-screen reading: the content also fills the camera-hole (cutout) strip and the hidden
+     * status bar's space; only bars still on screen (e.g. the Back/Home buttons) keep their room.
+     */
+    protected var fillScreen = false
+        set(v) {
+            if (field == v) return
+            field = v
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                // older Android versions otherwise keep a black band around the camera hole
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode = if (v) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                }
+            }
+            findViewById<android.view.View>(android.R.id.content)?.let { ViewCompat.requestApplyInsets(it) }
+        }
+
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
         val root = findViewById<android.view.View>(android.R.id.content) ?: return
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val bars = if (fillScreen) insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                else insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, kotlin.math.max(bars.bottom, ime.bottom))
             WindowInsetsCompat.CONSUMED

@@ -80,23 +80,40 @@
             android:id="@+id/btnApplyThis"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:text="Apply to this page"
+            android:ellipsize="end"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:maxLines="1"
+            android:paddingHorizontal="8dp"
+            android:text="This page only"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            app:strokeColor="#59FFFFFF" />
+            android:textSize="14sp"
+            app:strokeColor="#80FFFFFF" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnApplyAll"
-            style="@style/Widget.Material3.Button.TonalButton"
+            style="@style/Widget.Material3.Button"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:text="Apply to all pages"
-            android:textSize="13sp" />
+            android:backgroundTint="#FFFFFF"
+            android:ellipsize="end"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:maxLines="1"
+            android:paddingHorizontal="8dp"
+            android:text="Apply to all"
+            android:textColor="#0E1116"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            app:icon="@drawable/ic_check"
+            app:iconGravity="textStart"
+            app:iconPadding="6dp"
+            app:iconTint="#0E1116" />
     </LinearLayout>
 
     <LinearLayout

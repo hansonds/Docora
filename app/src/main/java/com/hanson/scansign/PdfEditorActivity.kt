@@ -1781,6 +1781,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         if (on && betaMode) exitBeta()
         if (on) { commitEdit(); setTool(ActiveTool.NONE); doc.clearTextSelection() }
         fullscreen = on
+        fillScreen = on   // page also fills the camera-hole strip at the top
         val ctl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
         val all = androidx.core.view.WindowInsetsCompat.Type.systemBars()
         if (on) {

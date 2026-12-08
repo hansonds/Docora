@@ -281,7 +281,7 @@ class PagePreviewActivity : BaseActivity() {
             val i = ScanSession.pages.indexOf(page)
             if (i >= 0) pagerAdapter.notifyItemChanged(i)
             if (ScanSession.pages.size > 1 && i == pager.currentItem) {
-                btnApplyAll.text = "Apply to all ${ScanSession.pages.size} pages"
+                btnApplyAll.text = "Apply to all (${ScanSession.pages.size})"
                 applyRow.visibility = View.VISIBLE
             }
         }
