@@ -284,7 +284,7 @@ class CropActivity : BaseActivity() {
             return
         }
         val quad = cropView.getQuad()
-        warpedQuad = PageGeom.toNorm(quad, bmp.width, bmp.height)
+        warpedQuad = CropCorners.toNorm(quad, bmp.width, bmp.height)
         lifecycleScope.launch {
             val w = withContext(Dispatchers.Default) { Scanner.warp(bmp, quad) }
             warped = w

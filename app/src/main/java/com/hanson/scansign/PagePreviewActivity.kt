@@ -39,14 +39,14 @@ object PageRender {
         val n = p.quad ?: run {
             val found = if (p.original.absolutePath == p.page.absolutePath) null else Scanner.detect(bmp)
             val q = when {
-                found != null -> PageGeom.toNorm(found, bmp.width, bmp.height)
-                p.original.absolutePath == p.page.absolutePath -> PageGeom.full()
-                else -> PageGeom.toNorm(Scanner.defaultQuad(bmp.width, bmp.height), bmp.width, bmp.height)
+                found != null -> CropCorners.toNorm(found, bmp.width, bmp.height)
+                p.original.absolutePath == p.page.absolutePath -> CropCorners.full()
+                else -> CropCorners.toNorm(Scanner.defaultQuad(bmp.width, bmp.height), bmp.width, bmp.height)
             }
             p.quad = q
             q
         }
-        val out = Scanner.warp(bmp, PageGeom.fromNorm(n, bmp.width, bmp.height))
+        val out = Scanner.warp(bmp, CropCorners.fromNorm(n, bmp.width, bmp.height))
         if (out != bmp) bmp.recycle()
         return out
     }
@@ -175,7 +175,7 @@ class PagePreviewActivity : BaseActivity() {
         if (!inCrop) toolbar.title = "Page ${pos + 1} of ${ScanSession.pages.size}"
     }
 
-    private fun keyFor(p: ScanPage) = p.original.absolutePath + "|" + PageGeom.encode(p.quad)
+    private fun keyFor(p: ScanPage) = p.original.absolutePath + "|" + CropCorners.encode(p.quad)
 
     /** Full-size cut-out of [p], from the cache when it's the same page and crop. */
     private suspend fun fullBase(p: ScanPage): Bitmap? = withContext(Dispatchers.Default) {
@@ -352,7 +352,7 @@ class PagePreviewActivity : BaseActivity() {
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.Default) {
                 val bmp = ImageUtils.load(page.original) ?: return@withContext null
-                val quad = page.quad?.let { PageGeom.fromNorm(it, bmp.width, bmp.height) }
+                val quad = page.quad?.let { CropCorners.fromNorm(it, bmp.width, bmp.height) }
                     ?: Scanner.detect(bmp) ?: Scanner.defaultQuad(bmp.width, bmp.height)
                 Pair(bmp, quad)
             }
@@ -415,7 +415,7 @@ class PagePreviewActivity : BaseActivity() {
         if (cropBusy || pos !in ScanSession.pages.indices) return
         val page = ScanSession.pages[pos]
         val quad = cropView.getQuad()
-        val norm = PageGeom.toNorm(quad, src.width, src.height)
+        val norm = CropCorners.toNorm(quad, src.width, src.height)
         val look = page.look ?: ScanSession.filter ?: Settings.defaultFilter(this)
         val turned = cropTurns != 0
         cropBusy = true
