@@ -2225,7 +2225,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private fun markActiveTool() {
         val accent = androidx.core.content.ContextCompat.getColor(this, Themes.accent(this).primary)
         val idleIcon = androidx.core.content.ContextCompat.getColor(this, R.color.dock_icon)
-        val idleText = androidx.core.content.ContextCompat.getColor(this, R.color.md_on_surface_variant)
+        val idleText = androidx.core.content.ContextCompat.getColor(this, R.color.dock_label)
         for ((t, v) in toolViews) {
             val on = t == active
             v.isSelected = on

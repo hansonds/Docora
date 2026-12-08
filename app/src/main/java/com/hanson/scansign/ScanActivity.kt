@@ -31,6 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -133,6 +134,49 @@ class ScanActivity : BaseActivity() {
     private lateinit var list: RecyclerView
     private lateinit var empty: TextView
     private lateinit var progress: ProgressBar
+    private lateinit var reorderHint: TextView
+
+    /** Hold a page and drag it to a new place; page numbers follow as it moves. */
+    private val dragHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+        ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT, 0
+    ) {
+        override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
+            val from = vh.bindingAdapterPosition
+            val to = target.bindingAdapterPosition
+            val pages = ScanSession.pages
+            if (from !in pages.indices || to !in pages.indices) return false
+            pages.add(to, pages.removeAt(from))
+            adapter.notifyItemMoved(from, to)
+            relabel()
+            return true
+        }
+
+        override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}
+
+        override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
+            super.onSelectedChanged(vh, actionState)
+            if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
+                vh.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                vh.itemView.animate().scaleX(1.06f).scaleY(1.06f).alpha(0.92f).setDuration(140).start()
+            }
+        }
+
+        override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+            super.clearView(rv, vh)
+            vh.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140).start()
+            relabel()
+            ScanSession.save(this@ScanActivity)
+        }
+    })
+
+    /** Updates the "Page N" labels on screen to the current order (no reloading of pictures). */
+    private fun relabel() {
+        for (i in 0 until list.childCount) {
+            val h = list.getChildViewHolder(list.getChildAt(i)) as? PageAdapter.VH ?: continue
+            val pos = h.bindingAdapterPosition
+            if (pos >= 0) h.label.text = "Page ${pos + 1}"
+        }
+    }
     private val adapter = PageAdapter()
 
     /** True while the current crop came from the in-app camera (so we return to it for the next page). */
@@ -215,6 +259,8 @@ class ScanActivity : BaseActivity() {
         progress = findViewById(R.id.progress)
         list.layoutManager = GridLayoutManager(this, Ui.columns(this, 170, 2))
         list.adapter = adapter
+        reorderHint = findViewById(R.id.reorderHint)
+        dragHelper.attachToRecyclerView(list)
 
         findViewById<View>(R.id.btnCamera).setOnClickListener { openCamera() }
         findViewById<View>(R.id.btnPhotos).setOnClickListener { openGallery() }
@@ -427,92 +473,11 @@ class ScanActivity : BaseActivity() {
 
     private fun refreshEmpty() {
         empty.visibility = if (ScanSession.pages.isEmpty() && !busy) View.VISIBLE else View.GONE
+        reorderHint.visibility = if (ScanSession.pages.isEmpty()) View.GONE else View.VISIBLE
+        reorderHint.text = if (ScanSession.pages.size > 1) "Tap a page to edit · hold and drag to reorder" else "Tap the page to crop, rotate or change its look"
         val n = ScanSession.pages.size
         title = when (n) { 0 -> "New scan"; 1 -> "New scan · 1 page"; else -> "New scan · $n pages" }
         ScanSession.save(this)
-    }
-
-    private fun pageMenu(anchor: View, index: Int) {
-        val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 0, 0, "Preview")
-        menu.menu.add(0, 1, 1, "Crop")
-        menu.menu.add(0, 2, 2, "Rotate")
-        menu.menu.add(0, 3, 3, "Move earlier")
-        menu.menu.add(0, 4, 4, "Move later")
-        menu.menu.add(0, 5, 5, "Delete")
-        menu.setOnMenuItemClickListener { item ->
-            val pages = ScanSession.pages
-            if (index !in pages.indices) return@setOnMenuItemClickListener true
-            when (item.itemId) {
-                0 -> openPreview(index)
-                1 -> {
-                    fromCamera = false
-                    editIndex = index
-                    currentOriginal = pages[index].original
-                    cropLauncher.launch(CropActivity.intent(this, pages[index].original, CropActivity.MODE_DOC, pick = true))
-                }
-                2 -> rotatePage(index)
-                3 -> if (index > 0) {
-                    java.util.Collections.swap(pages, index, index - 1)
-                    adapter.notifyItemMoved(index, index - 1)
-                    adapter.notifyItemRangeChanged(index - 1, 2)
-                    refreshEmpty()
-                }
-                4 -> if (index < pages.size - 1) {
-                    java.util.Collections.swap(pages, index, index + 1)
-                    adapter.notifyItemMoved(index, index + 1)
-                    adapter.notifyItemRangeChanged(index, 2)
-                    refreshEmpty()
-                }
-                5 -> MaterialAlertDialogBuilder(this)
-                    .setTitle("Delete page ${index + 1}?")
-                    .setPositiveButton("Delete") { _, _ ->
-                        if (index in pages.indices) {
-                            pages.removeAt(index)
-                            adapter.notifyItemRemoved(index)
-                            adapter.notifyItemRangeChanged(index, pages.size - index)
-                            refreshEmpty()
-                        }
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
-            }
-            true
-        }
-        menu.show()
-    }
-
-    private fun rotatePage(index: Int) {
-        val page = ScanSession.pages[index]
-        progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
-            fun turn(src: File): File? {
-                val bmp = ImageUtils.load(src) ?: return null
-                val r = ImageUtils.rotate(bmp, 90f)
-                val f = Storage.newWorkFile(this@ScanActivity, "jpg")
-                ImageUtils.saveJpeg(r, f, 92)
-                r.recycle()
-                return f
-            }
-            val turned = withContext(Dispatchers.Default) {
-                val p = turn(page.page) ?: return@withContext null
-                // the original turns too, so re-cropping later keeps the new orientation
-                val o = if (page.original.absolutePath == page.page.absolutePath) p else turn(page.original)
-                Pair(o, p)
-            }
-            progress.visibility = View.GONE
-            if (turned != null) {
-                val i = ScanSession.pages.indexOf(page)
-                if (i >= 0) {
-                    val o = turned.first
-                    // the crop corners turn with the photo; if the photo couldn't be turned, forget them
-                    ScanSession.pages[i] = if (o != null) ScanPage(o, turned.second, page.quad?.let { CropCorners.rotate90(it) }, page.look)
-                        else ScanPage(page.original, turned.second, null, page.look)
-                    adapter.notifyItemChanged(i)
-                    refreshEmpty()
-                }
-            }
-        }
     }
 
     private fun askSave() {
@@ -651,8 +616,8 @@ class ScanActivity : BaseActivity() {
                     if (holder.thumb.tag == key) holder.thumb.setImageBitmap(bmp)
                 }
             }
-            holder.itemView.setOnClickListener { pageMenu(it, holder.bindingAdapterPosition) }
-            holder.itemView.setOnLongClickListener { pageMenu(it, holder.bindingAdapterPosition); true }
+            // tap: open the page (crop, rotate, look, delete are all in there); hold + drag: reorder
+            holder.itemView.setOnClickListener { openPreview(holder.bindingAdapterPosition) }
         }
     }
 }

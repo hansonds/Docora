@@ -50,6 +50,44 @@
         android:textColor="#B8C2CC"
         android:textSize="13sp" />
 
+    <!-- this page only: crop, turn, remove -->
+    <LinearLayout
+        android:id="@+id/actionRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingTop="4dp">
+
+        <com.hanson.scansign.TileButton
+            android:id="@+id/btnCropPage"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:tag="dark"
+            android:text="Crop"
+            app:icon="@drawable/ic_crop" />
+
+        <com.hanson.scansign.TileButton
+            android:id="@+id/btnRotatePage"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:tag="dark"
+            android:text="Rotate"
+            app:icon="@drawable/ic_rotate_right" />
+
+        <com.hanson.scansign.TileButton
+            android:id="@+id/btnDeletePage"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:tag="dark"
+            android:text="Delete"
+            app:icon="@drawable/ic_delete" />
+    </LinearLayout>
+
     <HorizontalScrollView
         android:id="@+id/filterScroll"
         android:layout_width="match_parent"
@@ -162,11 +200,12 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnLeft"
             style="@style/Widget.App.OutlineButton"
+            android:visibility="gone"
             android:layout_width="0dp"
             android:layout_height="52dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
-            android:text="Crop this page"
+            android:text="Cancel"
             android:textColor="#FFFFFF" />
 
         <com.google.android.material.button.MaterialButton

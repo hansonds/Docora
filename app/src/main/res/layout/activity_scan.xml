@@ -12,6 +12,20 @@
         android:layout_height="?attr/actionBarSize"
         app:navigationIcon="@drawable/ic_back" />
 
+    <TextView
+        android:id="@+id/reorderHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:drawablePadding="6dp"
+        android:gravity="center"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="4dp"
+        android:text="Tap a page to edit · hold and drag to reorder"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

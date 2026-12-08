@@ -28,6 +28,16 @@
     <color name="glass_top">#D1363C4B</color>
     <color name="glass_bottom">#E0121620</color>
     <color name="glass_edge">#80000000</color>
-    <color name="glass_rim">#47FFFFFF</color>
-    <color name="glass_sheen">#29FFFFFF</color>
+    <color name="glass_rim">#5CFFFFFF</color>
+    <color name="glass_sheen">#38FFFFFF</color>
+    <!-- 3D glass tool tiles (dark mode) -->
+    <color name="tile_top">#5C6B7387</color>
+    <color name="tile_bottom">#3326303F</color>
+    <color name="tile_rim">#59FFFFFF</color>
+    <color name="tile_sheen">#47FFFFFF</color>
+    <color name="tile_shade">#4D000000</color>
+    <color name="tile_depth">#99000000</color>
+    <color name="dock_label">#C3C9D4</color>
+    <color name="dock_label_shadow">#B3000000</color>
+    <color name="glass_shade">#40000000</color>
 </resources>

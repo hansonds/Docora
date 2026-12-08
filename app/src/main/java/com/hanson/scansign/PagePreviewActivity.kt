@@ -51,6 +51,26 @@ object PageRender {
         return out
     }
 
+    /**
+     * Turns a page 90° clockwise — its photo too, so its remembered crop stays right.
+     * Returns (original, page, corners) to put on the page, or null if it couldn't be turned.
+     */
+    fun rotate(ctx: Context, p: ScanPage): Triple<File, File, FloatArray?>? {
+        fun turn(src: File): File? {
+            val b = ImageUtils.load(src) ?: return null
+            val r = ImageUtils.rotate(b, 90f)
+            val f = Storage.newWorkFile(ctx, "jpg")
+            ImageUtils.saveJpeg(r, f, 92)
+            r.recycle()
+            return f
+        }
+        val pg = turn(p.page) ?: return null
+        val turnedQuad = p.quad?.let { CropCorners.rotate90(it) }
+        if (p.original.absolutePath == p.page.absolutePath) return Triple(pg, pg, turnedQuad)
+        val o = turn(p.original) ?: return Triple(p.original, pg, null)
+        return Triple(o, pg, turnedQuad)
+    }
+
     /** Applies [look] to [base] and saves it as a new page image. */
     fun save(ctx: Context, base: Bitmap, look: ScanFilter): File {
         val filtered = Scanner.applyFilter(base, look)
@@ -84,6 +104,7 @@ class PagePreviewActivity : BaseActivity() {
     private lateinit var filterScroll: View
     private lateinit var filterGroup: LinearLayout
     private lateinit var applyRow: View
+    private lateinit var actionRow: View
     private lateinit var btnApplyAll: MaterialButton
     private lateinit var cropTools: View
     private lateinit var btnLeft: MaterialButton
@@ -96,6 +117,8 @@ class PagePreviewActivity : BaseActivity() {
     private var applyJob: Job? = null
     /** True while a look is being applied to every page. */
     private var applyingAll = false
+    /** True while this page is being turned. */
+    private var pageBusy = false
 
     /** Full-size cut-out (no look) of one page, kept so trying several looks stays quick. */
     private var cachedBase: Bitmap? = null
@@ -107,7 +130,7 @@ class PagePreviewActivity : BaseActivity() {
     private var cropSource: Bitmap? = null
     private var cropTurns = 0
 
-    private val viewHint = "Swipe for other pages · tap a look below to change this page"
+    private val viewHint = "Swipe for other pages · tap a look to change this page"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,6 +143,7 @@ class PagePreviewActivity : BaseActivity() {
         filterScroll = findViewById(R.id.filterScroll)
         filterGroup = findViewById(R.id.filterGroup)
         applyRow = findViewById(R.id.applyRow)
+        actionRow = findViewById(R.id.actionRow)
         btnApplyAll = findViewById(R.id.btnApplyAll)
         cropTools = findViewById(R.id.cropTools)
         btnLeft = findViewById(R.id.btnLeft)
@@ -131,8 +155,11 @@ class PagePreviewActivity : BaseActivity() {
             override fun handleOnBackPressed() = goBack()
         })
 
-        btnLeft.setOnClickListener { if (inCrop) exitCrop() else enterCrop() }
-        btnRight.setOnClickListener { if (inCrop) saveCrop() else if (!applyingAll) finish() }
+        btnLeft.setOnClickListener { if (inCrop) exitCrop() }
+        btnRight.setOnClickListener { if (inCrop) saveCrop() else if (!applyingAll && !pageBusy) finish() }
+        findViewById<View>(R.id.btnCropPage).setOnClickListener { enterCrop() }
+        findViewById<View>(R.id.btnRotatePage).setOnClickListener { rotatePage() }
+        findViewById<View>(R.id.btnDeletePage).setOnClickListener { deletePage() }
         findViewById<View>(R.id.btnApplyThis).setOnClickListener {
             applyRow.visibility = View.GONE
             highlighted?.let { Ui.note(this, "${lookName(it)} kept on this page") }
@@ -165,6 +192,7 @@ class PagePreviewActivity : BaseActivity() {
         when {
             inCrop -> exitCrop()
             applyingAll -> Ui.note(this, "Please wait — applying to all pages")
+            pageBusy -> Ui.note(this, "Please wait a moment")
             else -> finish()
         }
     }
@@ -262,7 +290,7 @@ class PagePreviewActivity : BaseActivity() {
 
     /** Puts [f] on the page shown (cut fresh from its photo, never look-on-look), then offers "all pages". */
     private fun applyLook(f: ScanFilter) {
-        if (applyingAll || inCrop) return
+        if (applyingAll || inCrop || pageBusy) return
         val pos = pager.currentItem
         if (pos !in ScanSession.pages.indices) return
         val page = ScanSession.pages[pos]
@@ -293,6 +321,7 @@ class PagePreviewActivity : BaseActivity() {
         applyingAll = true
         applyRow.visibility = View.GONE
         filterScroll.alpha = 0.4f
+        actionRow.alpha = 0.4f
         btnLeft.isEnabled = false
         btnRight.isEnabled = false
         pager.isUserInputEnabled = false
@@ -320,6 +349,7 @@ class PagePreviewActivity : BaseActivity() {
             ScanSession.save(this@PagePreviewActivity)
             applyingAll = false
             filterScroll.alpha = 1f
+            actionRow.alpha = 1f
             btnLeft.isEnabled = true
             btnRight.isEnabled = true
             pager.isUserInputEnabled = true
@@ -329,11 +359,56 @@ class PagePreviewActivity : BaseActivity() {
         }
     }
 
+    // ---- this page only: turn / remove ----
+
+    private fun rotatePage() {
+        val pos = pager.currentItem
+        if (pos !in ScanSession.pages.indices || pageBusy || applyingAll || inCrop) return
+        val page = ScanSession.pages[pos]
+        pageBusy = true
+        applyRow.visibility = View.GONE
+        progress.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.Default) { PageRender.rotate(this@PagePreviewActivity, page) }
+            progress.visibility = View.GONE
+            pageBusy = false
+            if (r == null) { Ui.note(this@PagePreviewActivity, "Could not turn this page"); return@launch }
+            page.original = r.first
+            page.page = r.second
+            page.quad = r.third
+            cachedKey = null
+            val i = ScanSession.pages.indexOf(page)
+            if (i >= 0) pagerAdapter.notifyItemChanged(i)
+            ScanSession.save(this@PagePreviewActivity)
+            if (i == pager.currentItem) loadLookStripFor(i)
+        }
+    }
+
+    private fun deletePage() {
+        val pos = pager.currentItem
+        if (pos !in ScanSession.pages.indices || pageBusy || applyingAll || inCrop) return
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Delete page ${pos + 1}?")
+            .setMessage("This page will be removed from the scan.")
+            .setPositiveButton("Delete") { _, _ ->
+                if (pos !in ScanSession.pages.indices) return@setPositiveButton
+                ScanSession.pages.removeAt(pos)
+                cachedKey = null
+                ScanSession.save(this)
+                if (ScanSession.pages.isEmpty()) { finish(); return@setPositiveButton }
+                pagerAdapter.notifyItemRemoved(pos)
+                // show whichever page slid into place
+                pager.post { loadLookStripFor(pager.currentItem) }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     // ---- crop mode: adjust this page's corners without leaving the window ----
 
     private fun enterCrop() {
         val pos = pager.currentItem
-        if (pos !in ScanSession.pages.indices || cropBusy || applyingAll) return
+        if (pos !in ScanSession.pages.indices || cropBusy || applyingAll || pageBusy) return
         val page = ScanSession.pages[pos]
         inCrop = true
         cropTurns = 0
@@ -341,9 +416,10 @@ class PagePreviewActivity : BaseActivity() {
         pager.isUserInputEnabled = false
         pager.visibility = View.GONE
         filterScroll.visibility = View.GONE
+        actionRow.visibility = View.GONE
         cropTools.visibility = View.VISIBLE
         cropView.visibility = View.VISIBLE
-        btnLeft.text = "Cancel"
+        btnLeft.visibility = View.VISIBLE
         btnRight.text = "Save crop"
         toolbar.title = "Adjust corners"
         hint.text = "Drag the corners or edges to fit the page"
@@ -370,10 +446,11 @@ class PagePreviewActivity : BaseActivity() {
         pager.isUserInputEnabled = true
         pager.visibility = View.VISIBLE
         filterScroll.visibility = View.VISIBLE
+        actionRow.visibility = View.VISIBLE
         cropTools.visibility = View.GONE
         cropView.visibility = View.GONE
         cropSource = null
-        btnLeft.text = "Crop this page"
+        btnLeft.visibility = View.GONE
         btnRight.text = "Done"
         hint.text = viewHint
         updateTitle(pager.currentItem)

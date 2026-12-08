@@ -1,16 +1,103 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icon tile in the editor dock: lights up for the active tool -->
+<!-- Icon tile in the editor dock: 3D glass; turns accent-coloured glass for the active tool -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_selected="true">
-        <shape android:shape="rectangle">
-            <corners android:radius="14dp" />
-            <solid android:color="?attr/colorPrimary" />
-        </shape>
+        <layer-list>
+            <!-- depth: a darker lip just under the tile -->
+            <item android:top="3dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14dp" />
+                    <solid android:color="#59000000" />
+                </shape>
+            </item>
+            <!-- glass body -->
+            <item android:bottom="3dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14dp" />
+                    <solid android:color="?attr/colorPrimary" />
+                    <stroke android:width="1dp" android:color="#80FFFFFF" />
+                </shape>
+            </item>
+            <!-- shading toward the bottom, for a rounded 3D feel -->
+            <item android:bottom="4dp" android:left="1dp" android:right="1dp" android:top="1dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="13dp" />
+                    <gradient android:angle="90" android:startColor="#40000000" android:centerColor="#00000000" android:endColor="#00000000" android:centerY="0.55" />
+                </shape>
+            </item>
+            <!-- glossy highlight on the top half -->
+            <item android:bottom="20dp" android:left="3dp" android:right="3dp" android:top="2dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="11dp" />
+                    <gradient android:angle="270" android:startColor="#8CFFFFFF" android:endColor="#00FFFFFF" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item android:state_pressed="true">
+        <layer-list>
+            <!-- depth: a darker lip just under the tile -->
+            <item android:top="3dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14dp" />
+                    <solid android:color="@color/tile_depth" />
+                </shape>
+            </item>
+            <!-- glass body -->
+            <item android:bottom="3dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14dp" />
+                    <gradient android:angle="270" android:startColor="@color/tile_bottom" android:endColor="@color/tile_top" />
+                    <stroke android:width="1dp" android:color="@color/tile_rim" />
+                </shape>
+            </item>
+            <!-- shading toward the bottom, for a rounded 3D feel -->
+            <item android:bottom="4dp" android:left="1dp" android:right="1dp" android:top="1dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="13dp" />
+                    <gradient android:angle="90" android:startColor="@color/tile_shade" android:centerColor="#00000000" android:endColor="#00000000" android:centerY="0.55" />
+                </shape>
+            </item>
+            <!-- glossy highlight on the top half -->
+            <item android:bottom="20dp" android:left="3dp" android:right="3dp" android:top="2dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="11dp" />
+                    <gradient android:angle="270" android:startColor="@color/tile_sheen" android:endColor="#00FFFFFF" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
     <item>
-        <shape android:shape="rectangle">
-            <corners android:radius="14dp" />
-            <solid android:color="@color/tile_idle" />
-        </shape>
+        <layer-list>
+            <!-- depth: a darker lip just under the tile -->
+            <item android:top="3dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14dp" />
+                    <solid android:color="@color/tile_depth" />
+                </shape>
+            </item>
+            <!-- glass body -->
+            <item android:bottom="3dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14dp" />
+                    <gradient android:angle="270" android:startColor="@color/tile_top" android:endColor="@color/tile_bottom" />
+                    <stroke android:width="1dp" android:color="@color/tile_rim" />
+                </shape>
+            </item>
+            <!-- shading toward the bottom, for a rounded 3D feel -->
+            <item android:bottom="4dp" android:left="1dp" android:right="1dp" android:top="1dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="13dp" />
+                    <gradient android:angle="90" android:startColor="@color/tile_shade" android:centerColor="#00000000" android:endColor="#00000000" android:centerY="0.55" />
+                </shape>
+            </item>
+            <!-- glossy highlight on the top half -->
+            <item android:bottom="20dp" android:left="3dp" android:right="3dp" android:top="2dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="11dp" />
+                    <gradient android:angle="270" android:startColor="@color/tile_sheen" android:endColor="#00FFFFFF" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
 </selector>

@@ -39,11 +39,21 @@
     <color name="glass_bottom">#D4F1F4F9</color>
     <color name="glass_edge">#240E1116</color>
     <color name="glass_rim">#D9FFFFFF</color>
-    <color name="glass_sheen">#B3FFFFFF</color>
+    <color name="glass_sheen">#D9FFFFFF</color>
     <!-- smoked glass for white controls over the page (same in both modes) -->
     <color name="smoke_top">#B8394050</color>
     <color name="smoke_bottom">#D10F131B</color>
     <color name="smoke_edge">#59000000</color>
     <color name="smoke_rim">#4DFFFFFF</color>
     <color name="smoke_sheen">#2EFFFFFF</color>
+    <!-- 3D glass tool tiles (light mode) -->
+    <color name="tile_top">#FFFFFFFF</color>
+    <color name="tile_bottom">#E6DCE2EC</color>
+    <color name="tile_rim">#E6FFFFFF</color>
+    <color name="tile_sheen">#F2FFFFFF</color>
+    <color name="tile_shade">#1F1B2433</color>
+    <color name="tile_depth">#33283247</color>
+    <color name="dock_label">#4E5668</color>
+    <color name="dock_label_shadow">#CCFFFFFF</color>
+    <color name="glass_shade">#140E1116</color>
 </resources>
