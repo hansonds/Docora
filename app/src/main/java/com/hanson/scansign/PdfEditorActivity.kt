@@ -2221,21 +2221,21 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         val ink = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
         val dd = resources.displayMetrics.density
         // icon and label together on one solid 3D tile, so both stay readable over any page
-        b.background = GlassTileDrawable(this)
-        b.minimumWidth = (64 * dd).toInt()
-        b.setPadding((8 * dd).toInt(), (8 * dd).toInt(), (8 * dd).toInt(), (10 * dd).toInt())
+        b.background = GlassTileDrawable(this, 12f)
+        b.minimumWidth = (52 * dd).toInt()
+        b.setPadding((6 * dd).toInt(), (6 * dd).toInt(), (6 * dd).toInt(), (8.5f * dd).toInt())
         b.findViewById<android.widget.ImageView>(R.id.toolIcon).apply {
             setImageResource(icon)
             background = null
             imageTintList = android.content.res.ColorStateList.valueOf(ink)
-            layoutParams = layoutParams.apply { width = (36 * dd).toInt(); height = (26 * dd).toInt() }
-            setPadding((5 * dd).toInt(), (1 * dd).toInt(), (5 * dd).toInt(), (1 * dd).toInt())
+            layoutParams = layoutParams.apply { width = (29 * dd).toInt(); height = (21 * dd).toInt() }
+            setPadding((4 * dd).toInt(), (1 * dd).toInt(), (4 * dd).toInt(), (1 * dd).toInt())
         }
         b.findViewById<TextView>(R.id.toolLabel).apply {
             text = label
             setTextColor(ink)
             setTypeface(null, android.graphics.Typeface.BOLD)
-            textSize = 11f
+            textSize = 9.5f
             setShadowLayer(0f, 0f, 0f, 0)
             (layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin = (1 * dd).toInt()
         }
@@ -2245,7 +2245,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             if (tool != null && tool == active) setTool(ActiveTool.NONE) else onClick()
         }
         parent.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = (3 * dd).toInt(); marginEnd = (3 * dd).toInt()
+            marginStart = (2.5f * dd).toInt(); marginEnd = (2.5f * dd).toInt()
         })
         if (tool != null) toolViews[tool] = b
     }
