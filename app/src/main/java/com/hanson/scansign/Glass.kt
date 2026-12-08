@@ -114,7 +114,7 @@ class GlassBackdrop(val source: PdfDocView, private val scale: Int = 6) {
             source.snapshotting = true
             try { source.draw(c) } finally { source.snapshotting = false }
             c.restore()
-            FastBlur.blur(b, 3)
+            FastBlur.blur(b, 2, passes = 2)
         } catch (_: Throwable) {
             broken = true   // never let the effect break the editor: fall back to plain frosting
             bitmap = null
@@ -149,9 +149,9 @@ class GlassBarDrawable(
         super.onBoundsChange(b)
         val top = b.top.toFloat(); val bot = b.bottom.toFloat(); val h = b.height().toFloat()
         // light frosting: enough to read dark icons, still clearly see-through
-        frost.shader = LinearGradient(0f, top, 0f, bot, 0x6BFFFFFF, 0x47F2F5FA, Shader.TileMode.CLAMP)
-        shine.shader = LinearGradient(0f, top, 0f, top + h * 0.5f, 0x8CFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
-        shade.shader = LinearGradient(0f, bot - h * 0.45f, 0f, bot, 0x00000000, 0x1F1A2030, Shader.TileMode.CLAMP)
+        frost.shader = LinearGradient(0f, top, 0f, bot, 0x26FFFFFF, 0x14F2F5FA, Shader.TileMode.CLAMP)
+        shine.shader = LinearGradient(0f, top, 0f, top + h * 0.4f, 0x47FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        shade.shader = LinearGradient(0f, bot - h * 0.45f, 0f, bot, 0x00000000, 0x141A2030, Shader.TileMode.CLAMP)
         // glass edge: very bright on top, fading, catching a little light again at the bottom
         rim.shader = LinearGradient(0f, top, 0f, bot,
             intArrayOf(0xFAFFFFFF.toInt(), 0x47FFFFFF, 0x8CFFFFFF.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
@@ -207,7 +207,7 @@ class GlassTileDrawable(ctx: Context, private val radiusDp: Float = 14f, private
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val drop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 }
+    private val drop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26000000 }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.3f * d }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f * d; color = 0x47000000 }
     private var selected = false
@@ -241,11 +241,11 @@ class GlassTileDrawable(ctx: Context, private val radiusDp: Float = 14f, private
         val h = bot - top
         body.shader = when {
             selected -> LinearGradient(0f, top, 0f, bot, lighten(accent, 0.35f), accent, Shader.TileMode.CLAMP)
-            pressed -> LinearGradient(0f, top, 0f, bot, 0xD9FFFFFF.toInt(), 0x80FFFFFF.toInt(), Shader.TileMode.CLAMP)
+            pressed -> LinearGradient(0f, top, 0f, bot, 0x99FFFFFF.toInt(), 0x40FFFFFF, Shader.TileMode.CLAMP)
             // clear glass bubble: bright at the top, almost see-through below
-            else -> LinearGradient(0f, top, 0f, bot, 0xA6FFFFFF.toInt(), 0x33FFFFFF, Shader.TileMode.CLAMP)
+            else -> LinearGradient(0f, top, 0f, bot, 0x47FFFFFF, 0x0DFFFFFF, Shader.TileMode.CLAMP)
         }
-        shine.shader = LinearGradient(0f, top, 0f, top + h * 0.5f, if (selected) 0x80FFFFFF.toInt() else 0xD9FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        shine.shader = LinearGradient(0f, top, 0f, top + h * 0.5f, if (selected) 0x80FFFFFF.toInt() else 0x8CFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
         shade.shader = LinearGradient(0f, bot - h * 0.5f, 0f, bot, 0x00000000, if (selected) 0x33000000 else 0x24202838, Shader.TileMode.CLAMP)
         rim.shader = LinearGradient(0f, top, 0f, bot,
             intArrayOf(0xFFFFFFFF.toInt(), 0x40FFFFFF, 0x99FFFFFF.toInt()), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
