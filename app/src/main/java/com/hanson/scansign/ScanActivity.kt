@@ -403,15 +403,17 @@ class ScanActivity : BaseActivity() {
 
     private fun pageMenu(anchor: View, index: Int) {
         val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 1, 0, "Adjust crop / filter")
-        menu.menu.add(0, 2, 1, "Rotate")
-        menu.menu.add(0, 3, 2, "Move earlier")
-        menu.menu.add(0, 4, 3, "Move later")
-        menu.menu.add(0, 5, 4, "Delete")
+        menu.menu.add(0, 0, 0, "Preview")
+        menu.menu.add(0, 1, 1, "Crop")
+        menu.menu.add(0, 2, 2, "Rotate")
+        menu.menu.add(0, 3, 3, "Move earlier")
+        menu.menu.add(0, 4, 4, "Move later")
+        menu.menu.add(0, 5, 5, "Delete")
         menu.setOnMenuItemClickListener { item ->
             val pages = ScanSession.pages
             if (index !in pages.indices) return@setOnMenuItemClickListener true
             when (item.itemId) {
+                0 -> openPreview(index)
                 1 -> {
                     fromCamera = false
                     editIndex = index
@@ -615,7 +617,7 @@ class ScanActivity : BaseActivity() {
                     if (holder.thumb.tag == key) holder.thumb.setImageBitmap(bmp)
                 }
             }
-            holder.itemView.setOnClickListener { openPreview(holder.bindingAdapterPosition) }
+            holder.itemView.setOnClickListener { pageMenu(it, holder.bindingAdapterPosition) }
             holder.itemView.setOnLongClickListener { pageMenu(it, holder.bindingAdapterPosition); true }
         }
     }
