@@ -740,7 +740,18 @@ class PdfDocView @JvmOverloads constructor(
     var onDrawn: (() -> Unit)? = null
 
     override fun onDraw(canvas: Canvas) {
+        drawContent(canvas)
+        // in the same frame, so the glass bars never lag behind the scroll
         if (!snapshotting) onDrawn?.invoke()
+    }
+
+    /** Draws the pages onto [canvas] for the frosted bars' blurred copy (no side effects). */
+    fun drawForGlass(canvas: Canvas) {
+        snapshotting = true
+        try { drawContent(canvas) } finally { snapshotting = false }
+    }
+
+    private fun drawContent(canvas: Canvas) {
         if (bgPaint.shader == null && height > 0) {
             bgPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, height.toFloat(), bgTop, bgBottom, android.graphics.Shader.TileMode.CLAMP)
         }
@@ -777,6 +788,7 @@ class PdfDocView @JvmOverloads constructor(
         drawTextSelection(canvas)
         drawScrollbar(canvas)
 
+        if (snapshotting) return
         val center = pageAtDocY((scrollYf + height / 2f) / zoom)
         if (center != currentPage) {
             currentPage = center

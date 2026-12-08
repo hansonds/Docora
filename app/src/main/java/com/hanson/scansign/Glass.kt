@@ -82,20 +82,18 @@ object FastBlur {
 }
 
 /** A small, blurred copy of the page view, refreshed (at most once a frame) whenever it redraws. */
-class GlassBackdrop(val source: PdfDocView, private val scale: Int = 6) {
+class GlassBackdrop(val source: PdfDocView, private val scale: Int = 5) {
     var bitmap: Bitmap? = null
         private set
     private val hosts = ArrayList<View>()
-    private var pending = false
     private var broken = false
 
     fun addHost(v: View) { if (v !in hosts) hosts.add(v) }
 
-    /** Called when the page view has drawn; snapshots on the next frame. */
+    /** Called right after the page view draws: refresh the blurred copy in this same frame. */
     fun requestUpdate() {
-        if (pending || broken) return
-        pending = true
-        source.postOnAnimation { pending = false; update() }
+        if (broken) return
+        update()
     }
 
     private fun update() {
@@ -111,10 +109,10 @@ class GlassBackdrop(val source: PdfDocView, private val scale: Int = 6) {
             val c = Canvas(b)
             c.save()
             c.scale(w.toFloat() / source.width, h.toFloat() / source.height)
-            source.snapshotting = true
-            try { source.draw(c) } finally { source.snapshotting = false }
+            source.drawForGlass(c)
             c.restore()
-            FastBlur.blur(b, 2, passes = 2)
+            // a slightly fuller blur smooths out tiny text, so nothing shimmers while scrolling
+            FastBlur.blur(b, 3, passes = 2)
         } catch (_: Throwable) {
             broken = true   // never let the effect break the editor: fall back to plain frosting
             bitmap = null
@@ -207,7 +205,7 @@ class GlassTileDrawable(ctx: Context, private val radiusDp: Float = 14f, private
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val drop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26000000 }
+    private val drop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3D1A2030 }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.3f * d }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f * d; color = 0x47000000 }
     private var selected = false
@@ -241,12 +239,12 @@ class GlassTileDrawable(ctx: Context, private val radiusDp: Float = 14f, private
         val h = bot - top
         body.shader = when {
             selected -> LinearGradient(0f, top, 0f, bot, lighten(accent, 0.35f), accent, Shader.TileMode.CLAMP)
-            pressed -> LinearGradient(0f, top, 0f, bot, 0x99FFFFFF.toInt(), 0x40FFFFFF, Shader.TileMode.CLAMP)
-            // clear glass bubble: bright at the top, almost see-through below
-            else -> LinearGradient(0f, top, 0f, bot, 0x47FFFFFF, 0x0DFFFFFF, Shader.TileMode.CLAMP)
+            pressed -> LinearGradient(0f, top, 0f, bot, 0xFFE9EDF3.toInt(), 0xFFC9D0DB.toInt(), Shader.TileMode.CLAMP)
+            // solid white 3D tile (not see-through), so the page never shows behind an icon
+            else -> LinearGradient(0f, top, 0f, bot, 0xFFFFFFFF.toInt(), 0xFFDCE1E9.toInt(), Shader.TileMode.CLAMP)
         }
-        shine.shader = LinearGradient(0f, top, 0f, top + h * 0.5f, if (selected) 0x80FFFFFF.toInt() else 0x8CFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
-        shade.shader = LinearGradient(0f, bot - h * 0.5f, 0f, bot, 0x00000000, if (selected) 0x33000000 else 0x24202838, Shader.TileMode.CLAMP)
+        shine.shader = LinearGradient(0f, top, 0f, top + h * 0.5f, if (selected) 0x80FFFFFF.toInt() else 0xE6FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        shade.shader = LinearGradient(0f, bot - h * 0.5f, 0f, bot, 0x00000000, if (selected) 0x33000000 else 0x2E202838, Shader.TileMode.CLAMP)
         rim.shader = LinearGradient(0f, top, 0f, bot,
             intArrayOf(0xFFFFFFFF.toInt(), 0x40FFFFFF, 0x99FFFFFF.toInt()), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
     }
