@@ -734,7 +734,13 @@ class PdfDocView @JvmOverloads constructor(
 
     // ======================= drawing =======================
 
+    /** True while the frosted bars take a blurred copy of this view (see [GlassBackdrop]). */
+    var snapshotting = false
+    /** Told each time this view draws, so the frosted bars can refresh what shows through them. */
+    var onDrawn: (() -> Unit)? = null
+
     override fun onDraw(canvas: Canvas) {
+        if (!snapshotting) onDrawn?.invoke()
         if (bgPaint.shader == null && height > 0) {
             bgPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, height.toFloat(), bgTop, bgBottom, android.graphics.Shader.TileMode.CLAMP)
         }

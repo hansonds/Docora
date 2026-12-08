@@ -169,6 +169,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         toolbar.title = displayName
         findViewById<View>(R.id.btnBack).setOnClickListener { confirmLeave() }
         doc.listener = this
+        setupGlass()
         doc.nightMode = getSharedPreferences("view", MODE_PRIVATE).getBoolean("night", false)
 
         findViewById<View>(R.id.btnUndo).setOnClickListener { undo() }
@@ -2131,12 +2132,24 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
 
     // ---------------- toolbar + edit tools ----------------
 
+    /** Frosted glass bars that really show the pages behind them, softly blurred. */
+    private fun setupGlass() {
+        val backdrop = GlassBackdrop(doc)
+        doc.onDrawn = { backdrop.requestUpdate() }
+        for ((id, r) in listOf(R.id.topBar to 32f, R.id.findBar to 32f, R.id.dock to 32f, R.id.undoBox to 22f, R.id.pagePill to 17f)) {
+            val v = findViewById<View>(id) ?: continue
+            v.background = GlassBarDrawable(v, backdrop, r)
+        }
+        findViewById<View>(R.id.btnBack)?.background = GlassTileDrawable(this, 14f)
+    }
+
     private fun setupToolbarMenu() {
         val m = toolbar.menu
         val always = android.view.MenuItem.SHOW_AS_ACTION_ALWAYS
-        m.add(0, 12, 0, "Find").setIcon(R.drawable.ic_search).setShowAsAction(always)
-        m.add(0, 10, 0, "Compress").setIcon(R.drawable.ic_compress).setShowAsAction(always)
-        m.add(0, 3, 1, "Save").setIcon(R.drawable.bg_save_fab).setShowAsAction(always)
+        // each top-bar icon sits on its own 3D glass tile, all in the same dark ink (Save too)
+        m.add(0, 12, 0, "Find").setIcon(GlassIcons.tiled(this, R.drawable.ic_search)).setShowAsAction(always)
+        m.add(0, 10, 0, "Compress").setIcon(GlassIcons.tiled(this, R.drawable.ic_compress)).setShowAsAction(always)
+        m.add(0, 3, 1, "Save").setIcon(GlassIcons.tiled(this, R.drawable.ic_save)).setShowAsAction(always)
         m.add(0, 11, 2, "Full screen").setIcon(R.drawable.ic_fullscreen)
         m.add(0, 5, 3, "Share…")
         m.add(0, 8, 4, "Print")
@@ -2146,7 +2159,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         m.add(0, 6, 8, "More PDF tools")
         // dark ink on the frosted top bar, in light and dark mode alike
         val ink = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
-        for (id in intArrayOf(12, 10)) m.findItem(id)?.iconTintList = android.content.res.ColorStateList.valueOf(ink)
         toolbar.overflowIcon?.mutate()?.setTint(ink)
         toolbar.setTitleTextColor(ink)
         toolbar.setSubtitleTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink_soft))
@@ -2209,8 +2221,12 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         val ink = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
         b.findViewById<android.widget.ImageView>(R.id.toolIcon).apply {
             setImageResource(icon)
-            setBackgroundResource(R.drawable.bg_frost_tile)   // bare icon on the frosted glass
+            // each tool on its own raised 3D glass tile
+            background = GlassTileDrawable(this@PdfEditorActivity)
             imageTintList = android.content.res.ColorStateList.valueOf(ink)
+            val dd = resources.displayMetrics.density
+            layoutParams = layoutParams.apply { width = (50 * dd).toInt(); height = (46 * dd).toInt() }
+            setPadding((13 * dd).toInt(), (10 * dd).toInt(), (13 * dd).toInt(), (14 * dd).toInt())
         }
         b.findViewById<TextView>(R.id.toolLabel).apply {
             text = label
