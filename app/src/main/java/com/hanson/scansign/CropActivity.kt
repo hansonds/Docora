@@ -5,19 +5,22 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.PointF
+import android.graphics.Typeface
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
+import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,7 +60,7 @@ class CropActivity : BaseActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var hint: TextView
     private lateinit var filterScroll: View
-    private lateinit var filterGroup: ChipGroup
+    private lateinit var filterGroup: LinearLayout
     private lateinit var cropTools: View
     private lateinit var btnBack: MaterialButton
     private lateinit var btnNext: MaterialButton
@@ -69,6 +72,8 @@ class CropActivity : BaseActivity() {
     private var mode = MODE_DOC
     private var inFilterStep = false
     private var busy = false
+    private val thumbCards = LinkedHashMap<ScanFilter, MaterialCardView>()
+    private var thumbsForWarp: Bitmap? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,7 +101,6 @@ class CropActivity : BaseActivity() {
         findViewById<View>(R.id.btnAuto).visibility = if (isSig) View.GONE else View.VISIBLE
         findViewById<TileButton>(R.id.btnFull).text = if (isSig) "Reset" else "Full image"
         showFilterStep(false)
-        setupFilters()
 
         findViewById<View>(R.id.btnAuto).setOnClickListener { autoDetect() }
         findViewById<View>(R.id.btnFull).setOnClickListener {
@@ -137,23 +141,78 @@ class CropActivity : BaseActivity() {
         }
     }
 
-    private fun setupFilters() {
-        for (f in ScanFilter.values()) {
-            val chip = Chip(this).apply {
-                id = View.generateViewId()
-                text = f.label
-                isCheckable = true
-                tag = f
-            }
-            filterGroup.addView(chip)
-            if (f == filter) chip.isChecked = true
+    /**
+     * Builds the filter strip as small thumbnails showing each look actually applied to this
+     * page (like the look-picker shown when starting a new document), instead of plain text
+     * chips — so you can compare the real result at a glance rather than guess from a word.
+     */
+    private fun buildFilterThumbnails(base: Bitmap) {
+        if (thumbsForWarp === base) return
+        thumbsForWarp = base
+        filterGroup.removeAllViews()
+        thumbCards.clear()
+        val thumbSrc = run {
+            val s = 220f / max(base.width, base.height)
+            if (s < 1f) Bitmap.createScaledBitmap(base, (base.width * s).roundToInt(), (base.height * s).roundToInt(), true) else base
         }
-        filterGroup.isSingleSelection = true
-        filterGroup.isSelectionRequired = true
-        filterGroup.setOnCheckedStateChangeListener { group, ids ->
-            val chip = ids.firstOrNull()?.let { group.findViewById<Chip>(it) } ?: return@setOnCheckedStateChangeListener
-            filter = chip.tag as ScanFilter
-            refreshPreview()
+        lifecycleScope.launch {
+            val thumbs = withContext(Dispatchers.Default) {
+                ScanFilter.values().associateWith { f -> try { Scanner.applyFilter(thumbSrc, f) } catch (_: Throwable) { thumbSrc } }
+            }
+            if (thumbsForWarp != base) return@launch // crop changed again while we were working
+            val d = resources.displayMetrics.density
+            val thumbW = (64 * d).toInt()
+            val thumbH = (86 * d).toInt()
+            for (f in ScanFilter.values()) {
+                val card = MaterialCardView(this@CropActivity).apply {
+                    radius = 10 * d
+                    cardElevation = 0f
+                    isClickable = true
+                    setOnClickListener { selectFilter(f) }
+                }
+                val col = LinearLayout(this@CropActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding((4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (6 * d).toInt())
+                }
+                col.addView(ImageView(this@CropActivity).apply {
+                    setImageBitmap(thumbs[f])
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(Ui.surfaceVariant(this@CropActivity))
+                    contentDescription = f.label
+                }, LinearLayout.LayoutParams(thumbW, thumbH))
+                col.addView(TextView(this@CropActivity).apply {
+                    text = f.label
+                    textSize = 11.5f
+                    gravity = Gravity.CENTER
+                    setPadding(0, (4 * d).toInt(), 0, 0)
+                })
+                card.addView(col)
+                filterGroup.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = (10 * d).toInt() })
+                thumbCards[f] = card
+            }
+            highlightSelectedThumb()
+        }
+    }
+
+    private fun selectFilter(f: ScanFilter) {
+        if (filter == f) return
+        filter = f
+        highlightSelectedThumb()
+        refreshPreview()
+    }
+
+    private fun highlightSelectedThumb() {
+        val accent = ContextCompat.getColor(this, Themes.accent(this).primary)
+        val outline = ContextCompat.getColor(this, R.color.md_outline)
+        val faded = ContextCompat.getColor(this, R.color.md_on_surface_variant)
+        for ((f, card) in thumbCards) {
+            val on = f == filter
+            card.strokeWidth = (if (on) 2.5f else 1f).let { (it * resources.displayMetrics.density).toInt() }
+            card.strokeColor = if (on) accent else outline
+            val label = (card.getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView
+            label?.setTextColor(if (on) accent else faded)
+            label?.setTypeface(label.typeface, if (on) Typeface.BOLD else Typeface.NORMAL)
         }
     }
 
@@ -217,6 +276,7 @@ class CropActivity : BaseActivity() {
             showFilterStep(true)
             setBusy(false)
             refreshPreview()
+            warpedSmall?.let { buildFilterThumbnails(it) }
         }
     }
 
