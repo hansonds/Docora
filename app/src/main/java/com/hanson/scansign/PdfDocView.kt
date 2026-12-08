@@ -377,9 +377,9 @@ class PdfDocView @JvmOverloads constructor(
     private val sigCache = HashMap<String, Bitmap>()
 
     // ---- paints ----
-    private val bgColor = ContextCompat.getColor(context, R.color.viewer_bg)
-    private val bgTop = ContextCompat.getColor(context, R.color.viewer_bg_top)
-    private val bgBottom = ContextCompat.getColor(context, R.color.viewer_bg_bottom)
+    private val bgColor = ContextCompat.getColor(context, R.color.editor_bg)
+    private val bgTop = ContextCompat.getColor(context, R.color.editor_bg_top)
+    private val bgBottom = ContextCompat.getColor(context, R.color.editor_bg_bottom)
     private val bgPaint = Paint()
     private val pageShadow = Paint().apply { color = Color.argb(28, 0, 0, 0) }
     /** Soft floating shadow under each page (blurred shadows need Android 9+ with hardware drawing). */

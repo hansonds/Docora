@@ -66,4 +66,9 @@
     <color name="frost_ink">#1B1E25</color>
     <color name="frost_ink_soft">#4A5263</color>
     <color name="frost_divider">#405A6478</color>
+    <!-- editor background behind the pages: soft cool grey (both modes), so the clear glass
+         bars and their dark icons stay readable everywhere, like the reference design -->
+    <color name="editor_bg">#B9BFCA</color>
+    <color name="editor_bg_top">#C6CBD5</color>
+    <color name="editor_bg_bottom">#A3AAB8</color>
 </resources>
