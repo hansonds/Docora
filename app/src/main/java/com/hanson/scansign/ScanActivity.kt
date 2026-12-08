@@ -137,6 +137,16 @@ class ScanActivity : BaseActivity() {
         ActivityResultContracts.PickMultipleVisualMedia(50)
     ) { uris -> importUris(uris) }
 
+    private val previewLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        // a page's look may have changed while previewing: refresh the thumbnails
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun openPreview(index: Int) {
+        if (index !in ScanSession.pages.indices) return
+        previewLauncher.launch(PagePreviewActivity.intent(this, index))
+    }
+
     private val cropLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val out = res.data?.getStringExtra(CropActivity.EXTRA_OUT)
         val original = currentOriginal
@@ -605,7 +615,8 @@ class ScanActivity : BaseActivity() {
                     if (holder.thumb.tag == key) holder.thumb.setImageBitmap(bmp)
                 }
             }
-            holder.itemView.setOnClickListener { pageMenu(it, holder.bindingAdapterPosition) }
+            holder.itemView.setOnClickListener { openPreview(holder.bindingAdapterPosition) }
+            holder.itemView.setOnLongClickListener { pageMenu(it, holder.bindingAdapterPosition); true }
         }
     }
 }

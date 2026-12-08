@@ -11,8 +11,8 @@ android {
         applicationId "com.hanson.docora"
         minSdk 26
         targetSdk 36
-        versionCode 77
-        versionName "9.5"
+        versionCode 78
+        versionName "9.6"
         // only 64-bit and 32-bit ARM phones (the APK build below limits this with its split instead)
         if (!project.hasProperty('apkSplits')) {
             ndk {
@@ -93,6 +93,7 @@ dependencies {
     implementation 'androidx.activity:activity-ktx:1.10.1'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.4'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.viewpager2:viewpager2:1.1.0'
     implementation 'androidx.exifinterface:exifinterface:1.3.7'
     implementation 'com.google.android.material:material:1.12.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
