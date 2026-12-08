@@ -2144,6 +2144,12 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         m.add(0, 4, 6, "Go to page")
         m.add(0, 13, 7, "Translate page")
         m.add(0, 6, 8, "More PDF tools")
+        // dark ink on the frosted top bar, in light and dark mode alike
+        val ink = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
+        for (id in intArrayOf(12, 10)) m.findItem(id)?.iconTintList = android.content.res.ColorStateList.valueOf(ink)
+        toolbar.overflowIcon?.mutate()?.setTint(ink)
+        toolbar.setTitleTextColor(ink)
+        toolbar.setSubtitleTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink_soft))
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 11 -> setFullscreen(true)
@@ -2200,8 +2206,19 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private fun toolButton(parent: LinearLayout, label: String, icon: Int, tool: ActiveTool? = null, beta: Boolean = false, onClick: () -> Unit) {
         val b = LayoutInflater.from(this).inflate(R.layout.view_dock_tool, parent, false)
         if (beta) b.findViewById<View>(R.id.toolBadge).visibility = View.VISIBLE
-        b.findViewById<android.widget.ImageView>(R.id.toolIcon).setImageResource(icon)
-        b.findViewById<TextView>(R.id.toolLabel).text = label
+        val ink = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
+        b.findViewById<android.widget.ImageView>(R.id.toolIcon).apply {
+            setImageResource(icon)
+            setBackgroundResource(R.drawable.bg_frost_tile)   // bare icon on the frosted glass
+            imageTintList = android.content.res.ColorStateList.valueOf(ink)
+        }
+        b.findViewById<TextView>(R.id.toolLabel).apply {
+            text = label
+            setTextColor(ink)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            // a faint white glow under the letters, as if etched into the glass
+            setShadowLayer(1.5f * resources.displayMetrics.density, 0f, resources.displayMetrics.density * 0.7f, 0x99FFFFFF.toInt())
+        }
         b.contentDescription = label
         b.setOnClickListener {
             // tapping the active drawing tool again switches it off
@@ -2214,7 +2231,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private fun dockDivider(parent: LinearLayout) {
         val d = resources.displayMetrics.density
         parent.addView(View(this).apply {
-            setBackgroundColor(androidx.core.content.ContextCompat.getColor(this@PdfEditorActivity, R.color.glass_stroke))
+            setBackgroundColor(androidx.core.content.ContextCompat.getColor(this@PdfEditorActivity, R.color.frost_divider))
             layoutParams = LinearLayout.LayoutParams((1 * d).toInt().coerceAtLeast(1), (36 * d).toInt()).apply {
                 marginStart = (4 * d).toInt(); marginEnd = (4 * d).toInt()
             }
@@ -2224,8 +2241,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     /** Lights up the dock tile of the active drawing tool. */
     private fun markActiveTool() {
         val accent = androidx.core.content.ContextCompat.getColor(this, Themes.accent(this).primary)
-        val idleIcon = androidx.core.content.ContextCompat.getColor(this, R.color.dock_icon)
-        val idleText = androidx.core.content.ContextCompat.getColor(this, R.color.dock_label)
+        val idleIcon = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
+        val idleText = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
         for ((t, v) in toolViews) {
             val on = t == active
             v.isSelected = on
@@ -2233,7 +2250,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
                 android.content.res.ColorStateList.valueOf(if (on) Color.WHITE else idleIcon)
             v.findViewById<TextView>(R.id.toolLabel).apply {
                 setTextColor(if (on) accent else idleText)
-                setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setTypeface(null, android.graphics.Typeface.BOLD)
             }
         }
     }

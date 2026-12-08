@@ -56,4 +56,14 @@
     <color name="dock_label">#4E5668</color>
     <color name="dock_label_shadow">#CCFFFFFF</color>
     <color name="glass_shade">#140E1116</color>
+    <!-- frosted glass editor bars (same in light and dark mode, like the reference) -->
+    <color name="frost_top">#D6EEF0F5</color>
+    <color name="frost_bottom">#C7D8DCE5</color>
+    <color name="frost_edge">#5C6B7487</color>
+    <color name="frost_rim">#F2FFFFFF</color>
+    <color name="frost_sheen">#B3FFFFFF</color>
+    <color name="frost_shade">#243D4556</color>
+    <color name="frost_ink">#1B1E25</color>
+    <color name="frost_ink_soft">#4A5263</color>
+    <color name="frost_divider">#405A6478</color>
 </resources>

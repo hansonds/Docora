@@ -201,4 +201,14 @@
         <item name="iconTint">@color/segment_fg</item>
         <item name="strokeColor">?attr/colorOutline</item>
     </style>
+    <!-- dark ink for everything sitting on the frosted editor bars, in light and dark mode -->
+    <style name="ThemeOverlay.App.Frost" parent="">
+        <item name="colorOnSurface">@color/frost_ink</item>
+        <item name="colorOnSurfaceVariant">@color/frost_ink_soft</item>
+        <item name="colorControlNormal">@color/frost_ink</item>
+        <item name="android:textColorPrimary">@color/frost_ink</item>
+        <item name="android:textColorSecondary">@color/frost_ink_soft</item>
+        <item name="android:textColorHint">@color/frost_ink_soft</item>
+        <item name="actionMenuTextColor">@color/frost_ink</item>
+    </style>
 </resources>

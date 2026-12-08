@@ -113,13 +113,13 @@
             android:layout_height="34dp"
             android:layout_gravity="bottom|center_horizontal"
             android:layout_marginBottom="110dp"
-            android:background="@drawable/bg_glass_pill"
+            android:background="@drawable/bg_frost_pill"
             android:elevation="4dp"
             android:gravity="center"
             android:letterSpacing="0.08"
             android:minWidth="76dp"
             android:paddingHorizontal="16dp"
-            android:textColor="?attr/colorOnSurface"
+            android:textColor="@color/frost_ink"
             android:textSize="13sp"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -132,7 +132,7 @@
             android:layout_gravity="bottom|start"
             android:layout_marginStart="14dp"
             android:layout_marginBottom="110dp"
-            android:background="@drawable/bg_glass_pill"
+            android:background="@drawable/bg_frost_pill"
             android:elevation="6dp"
             android:orientation="horizontal"
             android:padding="4dp"
@@ -145,7 +145,7 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Undo"
                 android:src="@drawable/ic_undo"
-                app:tint="?attr/colorOnSurface" />
+                app:tint="@color/frost_ink" />
 
             <ImageButton
                 android:id="@+id/btnRedo"
@@ -154,7 +154,7 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Redo"
                 android:src="@drawable/ic_redo"
-                app:tint="?attr/colorOnSurface" />
+                app:tint="@color/frost_ink" />
         </LinearLayout>
 
         <LinearLayout
@@ -188,7 +188,8 @@
         android:layout_height="64dp"
         android:layout_gravity="top"
         android:layout_margin="10dp"
-        android:background="@drawable/bg_glass"
+        android:background="@drawable/bg_frost"
+        android:theme="@style/ThemeOverlay.App.Frost"
         android:elevation="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -224,7 +225,8 @@
         android:layout_height="64dp"
         android:layout_gravity="top"
         android:layout_margin="10dp"
-        android:background="@drawable/bg_glass"
+        android:background="@drawable/bg_frost"
+        android:theme="@style/ThemeOverlay.App.Frost"
         android:elevation="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -296,7 +298,8 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:layout_margin="10dp"
-        android:background="@drawable/bg_glass"
+        android:background="@drawable/bg_frost"
+        android:theme="@style/ThemeOverlay.App.Frost"
         android:elevation="8dp"
         android:orientation="vertical"
         android:paddingVertical="4dp">
