@@ -745,10 +745,48 @@ class PdfDocView @JvmOverloads constructor(
         if (!snapshotting) onDrawn?.invoke()
     }
 
-    /** Draws the pages onto [canvas] for the frosted bars' blurred copy (no side effects). */
-    fun drawForGlass(canvas: Canvas) {
-        snapshotting = true
-        try { drawContent(canvas) } finally { snapshotting = false }
+    /** Each page blurred once (paired with the page image it came from), for the glass bars. */
+    private val blurCache = HashMap<Int, Pair<Bitmap, Bitmap>>()
+
+    private fun blurredPage(i: Int): Bitmap? {
+        val base = baseCache.get(i) ?: return null
+        blurCache[i]?.let { if (it.first === base && !it.second.isRecycled) return it.second }
+        // shrink in halves (keeps it smooth, no flicker), then blur
+        var b = base
+        while (b.width > 280) {
+            val n = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true)
+            if (b !== base) b.recycle()
+            b = n
+        }
+        if (b === base || !b.isMutable || b.config != Bitmap.Config.ARGB_8888) {
+            val c = b.copy(Bitmap.Config.ARGB_8888, true)
+            if (b !== base) b.recycle()
+            b = c ?: return null
+        }
+        FastBlur.blur(b, 3, passes = 2)
+        blurCache[i] = base to b
+        // keep only pages near this one
+        if (blurCache.size > 10) {
+            for (k in blurCache.keys.filter { kotlin.math.abs(it - i) > 4 }) blurCache.remove(k)
+        }
+        return b
+    }
+
+    /**
+     * Paints a soft, blurred version of what's on screen, for the frosted bars. Each page is
+     * blurred once and simply moved with the scroll, so the glass never lags or shimmers.
+     * [canvas] must already be lined up with this view.
+     */
+    fun drawBlurred(canvas: Canvas) {
+        if (bgPaint.shader != null) canvas.drawPaint(bgPaint) else canvas.drawColor(bgColor)
+        if (geoms.isEmpty() || pageTop.isEmpty()) return
+        val range = visibleRange()
+        if (range.isEmpty()) return
+        for (i in range) {
+            val r = pageScreenRect(i)
+            canvas.drawRect(r, pageFill)
+            blurredPage(i)?.let { canvas.drawBitmap(it, null, r, bmpPaint) }
+        }
     }
 
     private fun drawContent(canvas: Canvas) {

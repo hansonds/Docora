@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -81,44 +80,14 @@ object FastBlur {
     }
 }
 
-/** A small, blurred copy of the page view, refreshed (at most once a frame) whenever it redraws. */
-class GlassBackdrop(val source: PdfDocView, private val scale: Int = 5) {
-    var bitmap: Bitmap? = null
-        private set
+/** Links the glass bars to the page view: they redraw whenever the pages move. */
+class GlassBackdrop(val source: PdfDocView) {
     private val hosts = ArrayList<View>()
-    private var broken = false
 
     fun addHost(v: View) { if (v !in hosts) hosts.add(v) }
 
-    /** Called right after the page view draws: refresh the blurred copy in this same frame. */
-    fun requestUpdate() {
-        if (broken) return
-        update()
-    }
-
-    private fun update() {
-        val w = source.width / scale
-        val h = source.height / scale
-        if (w < 4 || h < 4) return
-        var b = bitmap
-        if (b == null || b.width != w || b.height != h) {
-            b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            bitmap = b
-        }
-        try {
-            val c = Canvas(b)
-            c.save()
-            c.scale(w.toFloat() / source.width, h.toFloat() / source.height)
-            source.drawForGlass(c)
-            c.restore()
-            // a slightly fuller blur smooths out tiny text, so nothing shimmers while scrolling
-            FastBlur.blur(b, 3, passes = 2)
-        } catch (_: Throwable) {
-            broken = true   // never let the effect break the editor: fall back to plain frosting
-            bitmap = null
-        }
-        for (v in hosts) v.invalidate()
-    }
+    /** Called as the page view draws: the bars redraw in the same frame. */
+    fun requestUpdate() { for (v in hosts) v.invalidate() }
 }
 
 /** Background of a frosted bar: blurred pages + a light frost, a bright glass rim and a top shine. */
@@ -130,10 +99,8 @@ class GlassBarDrawable(
     private val d = host.resources.displayMetrics.density
     private val rect = RectF()
     private val clip = Path()
-    private val m = Matrix()
     private val hl = IntArray(2)
     private val sl = IntArray(2)
-    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val frost = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -147,8 +114,8 @@ class GlassBarDrawable(
         super.onBoundsChange(b)
         val top = b.top.toFloat(); val bot = b.bottom.toFloat(); val h = b.height().toFloat()
         // light frosting: enough to read dark icons, still clearly see-through
-        frost.shader = LinearGradient(0f, top, 0f, bot, 0x26FFFFFF, 0x14F2F5FA, Shader.TileMode.CLAMP)
-        shine.shader = LinearGradient(0f, top, 0f, top + h * 0.4f, 0x47FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        frost.shader = LinearGradient(0f, top, 0f, bot, 0x14FFFFFF, 0x08F2F5FA, Shader.TileMode.CLAMP)
+        shine.shader = LinearGradient(0f, top, 0f, top + h * 0.35f, 0x33FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         shade.shader = LinearGradient(0f, bot - h * 0.45f, 0f, bot, 0x00000000, 0x141A2030, Shader.TileMode.CLAMP)
         // glass edge: very bright on top, fading, catching a little light again at the bottom
         rim.shader = LinearGradient(0f, top, 0f, bot,
@@ -165,14 +132,14 @@ class GlassBarDrawable(
         canvas.save()
         canvas.clipPath(clip)
         val bd = backdrop
-        val bmp = bd?.bitmap
-        if (bd != null && bmp != null && !bmp.isRecycled && bd.source.width > 0) {
+        if (bd != null && bd.source.width > 0) {
+            // the pages behind this bar, blurred, at exactly where they are right now
             host.getLocationInWindow(hl)
             bd.source.getLocationInWindow(sl)
-            m.reset()
-            m.setScale(bd.source.width / bmp.width.toFloat(), bd.source.height / bmp.height.toFloat())
-            m.postTranslate((sl[0] - hl[0]).toFloat(), (sl[1] - hl[1]).toFloat())
-            canvas.drawBitmap(bmp, m, bmpPaint)
+            canvas.save()
+            canvas.translate((sl[0] - hl[0]).toFloat(), (sl[1] - hl[1]).toFloat())
+            bd.source.drawBlurred(canvas)
+            canvas.restore()
             canvas.drawRect(rect, frost)
         } else {
             canvas.drawRect(rect, fallback)

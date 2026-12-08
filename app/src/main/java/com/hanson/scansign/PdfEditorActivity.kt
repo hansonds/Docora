@@ -2219,28 +2219,34 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         val b = LayoutInflater.from(this).inflate(R.layout.view_dock_tool, parent, false)
         if (beta) b.findViewById<View>(R.id.toolBadge).visibility = View.VISIBLE
         val ink = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
+        val dd = resources.displayMetrics.density
+        // icon and label together on one solid 3D tile, so both stay readable over any page
+        b.background = GlassTileDrawable(this)
+        b.minimumWidth = (64 * dd).toInt()
+        b.setPadding((8 * dd).toInt(), (8 * dd).toInt(), (8 * dd).toInt(), (10 * dd).toInt())
         b.findViewById<android.widget.ImageView>(R.id.toolIcon).apply {
             setImageResource(icon)
-            // each tool on its own raised 3D glass tile
-            background = GlassTileDrawable(this@PdfEditorActivity)
+            background = null
             imageTintList = android.content.res.ColorStateList.valueOf(ink)
-            val dd = resources.displayMetrics.density
-            layoutParams = layoutParams.apply { width = (50 * dd).toInt(); height = (46 * dd).toInt() }
-            setPadding((13 * dd).toInt(), (10 * dd).toInt(), (13 * dd).toInt(), (14 * dd).toInt())
+            layoutParams = layoutParams.apply { width = (36 * dd).toInt(); height = (26 * dd).toInt() }
+            setPadding((5 * dd).toInt(), (1 * dd).toInt(), (5 * dd).toInt(), (1 * dd).toInt())
         }
         b.findViewById<TextView>(R.id.toolLabel).apply {
             text = label
             setTextColor(ink)
             setTypeface(null, android.graphics.Typeface.BOLD)
-            // a faint white glow under the letters, as if etched into the glass
-            setShadowLayer(1.5f * resources.displayMetrics.density, 0f, resources.displayMetrics.density * 0.7f, 0x99FFFFFF.toInt())
+            textSize = 11f
+            setShadowLayer(0f, 0f, 0f, 0)
+            (layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin = (1 * dd).toInt()
         }
         b.contentDescription = label
         b.setOnClickListener {
             // tapping the active drawing tool again switches it off
             if (tool != null && tool == active) setTool(ActiveTool.NONE) else onClick()
         }
-        parent.addView(b)
+        parent.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = (3 * dd).toInt(); marginEnd = (3 * dd).toInt()
+        })
         if (tool != null) toolViews[tool] = b
     }
 
@@ -2265,7 +2271,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             v.findViewById<android.widget.ImageView>(R.id.toolIcon).imageTintList =
                 android.content.res.ColorStateList.valueOf(if (on) Color.WHITE else idleIcon)
             v.findViewById<TextView>(R.id.toolLabel).apply {
-                setTextColor(if (on) accent else idleText)
+                setTextColor(if (on) Color.WHITE else idleText)
                 setTypeface(null, android.graphics.Typeface.BOLD)
             }
         }
