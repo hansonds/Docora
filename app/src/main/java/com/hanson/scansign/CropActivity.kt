@@ -43,6 +43,10 @@ class CropActivity : BaseActivity() {
         const val EXTRA_OUT = "out"
         const val EXTRA_HINT = "hint"
         const val EXTRA_PICK = "pick_filter"
+        /** Result extras: crop corners as fractions of the photo, the look used, and the turned photo (if turned). */
+        const val EXTRA_QUAD = "quad"
+        const val EXTRA_LOOK = "look"
+        const val EXTRA_ORIGINAL = "original"
         const val MODE_DOC = "doc"
         const val MODE_SIG = "sig"
 
@@ -74,6 +78,10 @@ class CropActivity : BaseActivity() {
 
     private var source: Bitmap? = null
     private var warped: Bitmap? = null
+    /** Corners used for [warped], as fractions of [source]. */
+    private var warpedQuad: FloatArray? = null
+    /** Quarter turns applied to the photo here. */
+    private var turns = 0
     private var warpedSmall: Bitmap? = null
     private var filter = ScanFilter.AUTO
     private var mode = MODE_DOC
@@ -242,6 +250,7 @@ class CropActivity : BaseActivity() {
         lifecycleScope.launch {
             val rotated = withContext(Dispatchers.Default) { ImageUtils.rotate(bmp, 90f, recycleSrc = false) }
             source = rotated
+            turns = (turns + 1) % 4
             if (mode == MODE_SIG) {
                 ratioView.setImage(rotated)
             } else {
@@ -275,6 +284,7 @@ class CropActivity : BaseActivity() {
             return
         }
         val quad = cropView.getQuad()
+        warpedQuad = PageGeom.toNorm(quad, bmp.width, bmp.height)
         lifecycleScope.launch {
             val w = withContext(Dispatchers.Default) { Scanner.warp(bmp, quad) }
             warped = w
@@ -314,12 +324,18 @@ class CropActivity : BaseActivity() {
         setBusy(true)
         lifecycleScope.launch {
             val out = Storage.newWorkFile(this@CropActivity, "jpg")
-            withContext(Dispatchers.Default) {
+            val turnedPhoto = withContext(Dispatchers.Default) {
                 val filtered = Scanner.applyFilter(w, f)
                 ImageUtils.saveJpeg(filtered, out, 92)
                 filtered.recycle()
+                // turned here: keep the turned photo, so the remembered corners match it
+                val src = source
+                if (turns != 0 && src != null) Storage.newWorkFile(this@CropActivity, "jpg").also { ImageUtils.saveJpeg(src, it, 92) } else null
             }
-            setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_OUT, out.absolutePath))
+            val data = Intent().putExtra(EXTRA_OUT, out.absolutePath).putExtra(EXTRA_LOOK, f.name)
+            warpedQuad?.let { data.putExtra(EXTRA_QUAD, it) }
+            turnedPhoto?.let { data.putExtra(EXTRA_ORIGINAL, it.absolutePath) }
+            setResult(Activity.RESULT_OK, data)
             finish()
         }
     }

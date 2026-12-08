@@ -24,4 +24,10 @@
     <color name="viewer_bg_top">#0B0E14</color>
     <color name="viewer_bg_bottom">#141A27</color>
     <color name="dock_icon">#C9CFDC</color>
+    <!-- glass bars (dark mode) -->
+    <color name="glass_top">#D1363C4B</color>
+    <color name="glass_bottom">#E0121620</color>
+    <color name="glass_edge">#80000000</color>
+    <color name="glass_rim">#47FFFFFF</color>
+    <color name="glass_sheen">#29FFFFFF</color>
 </resources>

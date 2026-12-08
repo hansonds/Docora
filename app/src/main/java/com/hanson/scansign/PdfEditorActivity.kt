@@ -72,7 +72,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private lateinit var formBanner: TextView
     private lateinit var loading: View
     private lateinit var loadingText: TextView
-    private lateinit var zoomBox: View
     private lateinit var undoBox: View
     private lateinit var topBar: View
     private lateinit var dock: View
@@ -148,7 +147,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         formBanner = findViewById(R.id.formBanner)
         loading = findViewById(R.id.loading)
         loadingText = findViewById(R.id.loadingText)
-        zoomBox = findViewById(R.id.zoomBox)
         undoBox = findViewById(R.id.undoBox)
         topBar = findViewById(R.id.topBar)
         dock = findViewById(R.id.dock)
@@ -173,11 +171,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         doc.listener = this
         doc.nightMode = getSharedPreferences("view", MODE_PRIVATE).getBoolean("night", false)
 
-        findViewById<View>(R.id.btnZoomIn).setOnClickListener { doc.zoomIn() }
-        findViewById<View>(R.id.btnZoomOut).setOnClickListener { doc.zoomOut() }
         findViewById<View>(R.id.btnUndo).setOnClickListener { undo() }
         findViewById<View>(R.id.btnRedo).setOnClickListener { redo() }
-        findViewById<View>(R.id.btnFullscreen).setOnClickListener { setFullscreen(true) }
         setupFind()
         // keep pages clear of the floating bars and float the controls just above the dock
         val relayoutChrome = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> editorRoot.post { updateChrome() } }
@@ -356,7 +351,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         toolbar.subtitle = "${p.geoms.size} page${if (p.geoms.size == 1) "" else "s"}" +
             (if (p.fields.isNotEmpty()) " · ${p.fields.size} form fields" else "")
         pagePill.visibility = View.VISIBLE
-        zoomBox.visibility = View.VISIBLE
         undoBox.visibility = View.VISIBLE
         pagePill.text = "1 / ${p.geoms.size}"
         if (p.fields.isNotEmpty()) {
@@ -1752,7 +1746,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             else -> doc.setInsets(topBar.bottom + dp(6f), dockCover + dp(6f))
         }
         val bottom = (if (fullscreen || searching) dp(20f) else dockCover + dp(12f)).toInt()
-        for (v in listOf(zoomBox, undoBox, pagePill)) {
+        for (v in listOf(undoBox, pagePill)) {
             val lp = v.layoutParams as FrameLayout.LayoutParams
             if (lp.bottomMargin != bottom) { lp.bottomMargin = bottom; v.layoutParams = lp }
         }
@@ -1808,7 +1802,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             }
         }
         val ready = pdf != null
-        fade(zoomBox, !on && ready)
         fade(undoBox, !on && ready)
         pagePill.removeCallbacks(hidePill)
         fade(pagePill, !on && ready)

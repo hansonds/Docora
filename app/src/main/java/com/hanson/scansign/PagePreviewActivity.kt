@@ -24,14 +24,47 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** Makes a scanned page's image from its original photo, its remembered corners and a look. */
+object PageRender {
+    /**
+     * The page cut out of its photo (no look applied yet). Uses the page's remembered corners;
+     * if it has none yet they're found once here and remembered from then on.
+     */
+    fun base(p: ScanPage, maxSide: Int = 3200): Bitmap? {
+        val bmp = ImageUtils.load(p.original, maxSide) ?: return null
+        val n = p.quad ?: run {
+            val found = if (p.original.absolutePath == p.page.absolutePath) null else Scanner.detect(bmp)
+            val q = when {
+                found != null -> PageGeom.toNorm(found, bmp.width, bmp.height)
+                p.original.absolutePath == p.page.absolutePath -> PageGeom.full()
+                else -> PageGeom.toNorm(Scanner.defaultQuad(bmp.width, bmp.height), bmp.width, bmp.height)
+            }
+            p.quad = q
+            q
+        }
+        val out = Scanner.warp(bmp, PageGeom.fromNorm(n, bmp.width, bmp.height))
+        if (out != bmp) bmp.recycle()
+        return out
+    }
+
+    /** Applies [look] to [base] and saves it as a new page image. */
+    fun save(ctx: Context, base: Bitmap, look: ScanFilter): File {
+        val filtered = Scanner.applyFilter(base, look)
+        val file = Storage.newWorkFile(ctx, "jpg")
+        ImageUtils.saveJpeg(filtered, file, 92)
+        if (filtered != base) filtered.recycle()
+        return file
+    }
+}
+
 /**
  * Full-screen preview of the pages scanned so far, all in one window: swipe left/right between
- * pages, tap a look thumbnail below to change that page's look, or tap "Crop this page" to
- * adjust its corners — crop and look both happen right here, without leaving this screen.
- * Tapping a page in the "New scan" grid (long-press for rotate/move/delete) opens here.
+ * pages, tap a look below to change this page (then keep it on this page or apply it to every
+ * page), or tap "Crop this page" to adjust its corners — without leaving this screen.
  */
 class PagePreviewActivity : BaseActivity() {
 
@@ -50,6 +83,8 @@ class PagePreviewActivity : BaseActivity() {
     private lateinit var hint: TextView
     private lateinit var filterScroll: View
     private lateinit var filterGroup: LinearLayout
+    private lateinit var applyRow: View
+    private lateinit var btnApplyAll: MaterialButton
     private lateinit var cropTools: View
     private lateinit var btnLeft: MaterialButton
     private lateinit var btnRight: MaterialButton
@@ -59,14 +94,20 @@ class PagePreviewActivity : BaseActivity() {
     private var highlighted: ScanFilter? = null
     private var thumbJob: Job? = null
     private var applyJob: Job? = null
-    /** The current page, cropped fresh from its original photo but with no look applied yet. */
-    private var baseForPos: Int = -1
-    private var baseWarped: Bitmap? = null
+    /** True while a look is being applied to every page. */
+    private var applyingAll = false
 
-    // ---- crop mode (embedded in this same window) ----
+    /** Full-size cut-out (no look) of one page, kept so trying several looks stays quick. */
+    private var cachedBase: Bitmap? = null
+    private var cachedKey: String? = null
+
+    // ---- crop mode (in this same window) ----
     private var inCrop = false
     private var cropBusy = false
     private var cropSource: Bitmap? = null
+    private var cropTurns = 0
+
+    private val viewHint = "Swipe for other pages · tap a look below to change this page"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,9 +119,12 @@ class PagePreviewActivity : BaseActivity() {
         hint = findViewById(R.id.hint)
         filterScroll = findViewById(R.id.filterScroll)
         filterGroup = findViewById(R.id.filterGroup)
+        applyRow = findViewById(R.id.applyRow)
+        btnApplyAll = findViewById(R.id.btnApplyAll)
         cropTools = findViewById(R.id.cropTools)
         btnLeft = findViewById(R.id.btnLeft)
         btnRight = findViewById(R.id.btnRight)
+        hint.text = viewHint
 
         toolbar.setNavigationOnClickListener { goBack() }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -88,7 +132,12 @@ class PagePreviewActivity : BaseActivity() {
         })
 
         btnLeft.setOnClickListener { if (inCrop) exitCrop() else enterCrop() }
-        btnRight.setOnClickListener { if (inCrop) saveCrop() else finish() }
+        btnRight.setOnClickListener { if (inCrop) saveCrop() else if (!applyingAll) finish() }
+        findViewById<View>(R.id.btnApplyThis).setOnClickListener {
+            applyRow.visibility = View.GONE
+            highlighted?.let { Ui.note(this, "${lookName(it)} kept on this page") }
+        }
+        btnApplyAll.setOnClickListener { highlighted?.let { applyToAll(it) } }
         findViewById<View>(R.id.btnAuto).setOnClickListener { cropAutoDetect() }
         findViewById<View>(R.id.btnFull).setOnClickListener {
             val b = cropSource ?: return@setOnClickListener
@@ -104,49 +153,61 @@ class PagePreviewActivity : BaseActivity() {
 
         val start = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, max(0, ScanSession.pages.size - 1))
         pager.setCurrentItem(start, false)
-        updateTitle(start)
         loadLookStripFor(start)
     }
 
-    private fun goBack() {
-        if (inCrop) exitCrop() else finish()
+    override fun onPause() {
+        super.onPause()
+        ScanSession.save(this)
     }
+
+    private fun goBack() {
+        when {
+            inCrop -> exitCrop()
+            applyingAll -> Ui.note(this, "Please wait — applying to all pages")
+            else -> finish()
+        }
+    }
+
+    private fun lookName(f: ScanFilter) = if (f == ScanFilter.ORIGINAL) "As scanned" else f.label
 
     private fun updateTitle(pos: Int) {
         if (!inCrop) toolbar.title = "Page ${pos + 1} of ${ScanSession.pages.size}"
     }
 
-    /** (Re)builds the look strip for the page at [pos], cropping fresh from its original photo. */
+    private fun keyFor(p: ScanPage) = p.original.absolutePath + "|" + PageGeom.encode(p.quad)
+
+    /** Full-size cut-out of [p], from the cache when it's the same page and crop. */
+    private suspend fun fullBase(p: ScanPage): Bitmap? = withContext(Dispatchers.Default) {
+        val c = cachedBase
+        if (c != null && !c.isRecycled && p.quad != null && cachedKey == keyFor(p)) return@withContext c
+        val b = PageRender.base(p) ?: return@withContext null
+        cachedBase = b
+        cachedKey = keyFor(p)
+        b
+    }
+
+    /** (Re)builds the look strip for the page at [pos]. */
     private fun loadLookStripFor(pos: Int) {
         updateTitle(pos)
+        applyRow.visibility = View.GONE
         if (pos !in ScanSession.pages.indices) return
         thumbJob?.cancel()
-        baseForPos = -1
-        baseWarped = null
         highlighted = null
         filterGroup.removeAllViews()
         thumbCards.clear()
-        progress.visibility = View.VISIBLE
-        val original = ScanSession.pages[pos].original
+        val page = ScanSession.pages[pos]
         thumbJob = lifecycleScope.launch {
-            val warped = withContext(Dispatchers.Default) {
-                val bmp = ImageUtils.load(original, 1600) ?: return@withContext null
-                val quad = Scanner.detect(bmp) ?: Scanner.defaultQuad(bmp.width, bmp.height)
-                Scanner.warp(bmp, quad)
-            }
-            if (pos != pager.currentItem || warped == null) { progress.visibility = View.GONE; return@launch }
-            baseForPos = pos
-            baseWarped = warped
-            val thumbSrc = run {
-                val s = 220f / max(warped.width, warped.height)
-                if (s < 1f) Bitmap.createScaledBitmap(warped, (warped.width * s).roundToInt(), (warped.height * s).roundToInt(), true) else warped
-            }
             val thumbs = withContext(Dispatchers.Default) {
-                ScanFilter.values().associateWith { f -> try { Scanner.applyFilter(thumbSrc, f) } catch (_: Throwable) { thumbSrc } }
+                // a small cut-out is plenty for the thumbnails
+                val small = PageRender.base(page, 900) ?: return@withContext null
+                val s = 220f / max(small.width, small.height)
+                val src = if (s < 1f) Bitmap.createScaledBitmap(small, (small.width * s).roundToInt(), (small.height * s).roundToInt(), true) else small
+                ScanFilter.values().associateWith { f -> try { Scanner.applyFilter(src, f) } catch (_: Throwable) { src } }
             }
-            progress.visibility = View.GONE
-            if (pos != pager.currentItem) return@launch
+            if (pos != pager.currentItem || thumbs == null) return@launch
             buildStrip(thumbs)
+            highlight(page.look)
         }
     }
 
@@ -182,7 +243,6 @@ class PagePreviewActivity : BaseActivity() {
             filterGroup.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = (10 * d).toInt() })
             thumbCards[f] = card
         }
-        highlight(null)
     }
 
     private fun highlight(f: ScanFilter?) {
@@ -196,32 +256,76 @@ class PagePreviewActivity : BaseActivity() {
             card.strokeColor = if (on) accent else outline
             val label = (card.getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView
             label?.setTextColor(if (on) accent else faded)
-            label?.setTypeface(label.typeface, if (on) Typeface.BOLD else Typeface.NORMAL)
+            label?.setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
         }
     }
 
-    /** Applies [f] to the page currently shown, re-cropped fresh (never filter-on-filter), and saves it. */
+    /** Puts [f] on the page shown (cut fresh from its photo, never look-on-look), then offers "all pages". */
     private fun applyLook(f: ScanFilter) {
+        if (applyingAll || inCrop) return
         val pos = pager.currentItem
-        if (pos != baseForPos) return // still cropping the base image — ignore taps until ready
-        val base = baseWarped ?: return
         if (pos !in ScanSession.pages.indices) return
+        val page = ScanSession.pages[pos]
         highlight(f)
         applyJob?.cancel()
         progress.visibility = View.VISIBLE
         applyJob = lifecycleScope.launch {
             val out = withContext(Dispatchers.Default) {
-                val filtered = Scanner.applyFilter(base, f)
-                val file = Storage.newWorkFile(this@PagePreviewActivity, "jpg")
-                ImageUtils.saveJpeg(filtered, file, 92)
-                filtered.recycle()
-                file
+                val base = fullBase(page) ?: return@withContext null
+                PageRender.save(this@PagePreviewActivity, base, f)
             }
             progress.visibility = View.GONE
-            if (pos in ScanSession.pages.indices) {
-                ScanSession.pages[pos].page = out
-                pagerAdapter.notifyItemChanged(pos)
+            if (out == null) { Ui.note(this@PagePreviewActivity, "Could not open this page's photo"); return@launch }
+            page.page = out
+            page.look = f
+            val i = ScanSession.pages.indexOf(page)
+            if (i >= 0) pagerAdapter.notifyItemChanged(i)
+            if (ScanSession.pages.size > 1 && i == pager.currentItem) {
+                btnApplyAll.text = "Apply to all ${ScanSession.pages.size} pages"
+                applyRow.visibility = View.VISIBLE
             }
+        }
+    }
+
+    /** Uses [f] on every page, each cut fresh from its own photo with its own crop. */
+    private fun applyToAll(f: ScanFilter) {
+        if (applyingAll) return
+        applyingAll = true
+        applyRow.visibility = View.GONE
+        filterScroll.alpha = 0.4f
+        btnLeft.isEnabled = false
+        btnRight.isEnabled = false
+        pager.isUserInputEnabled = false
+        progress.visibility = View.VISIBLE
+        val pages = ScanSession.pages.toList()
+        lifecycleScope.launch {
+            var done = 0
+            for (p in pages) {
+                done++
+                hint.text = "Applying ${lookName(f)} · page $done of ${pages.size}…"
+                if (p.look == f) continue
+                val out = withContext(Dispatchers.Default) {
+                    val base = PageRender.base(p) ?: return@withContext null
+                    val file = PageRender.save(this@PagePreviewActivity, base, f)
+                    base.recycle()
+                    file
+                } ?: continue
+                p.page = out
+                p.look = f
+                val i = ScanSession.pages.indexOf(p)
+                if (i >= 0) pagerAdapter.notifyItemChanged(i)
+            }
+            // new pages scanned into this document get the same look
+            ScanSession.filter = f
+            ScanSession.save(this@PagePreviewActivity)
+            applyingAll = false
+            filterScroll.alpha = 1f
+            btnLeft.isEnabled = true
+            btnRight.isEnabled = true
+            pager.isUserInputEnabled = true
+            progress.visibility = View.GONE
+            hint.text = viewHint
+            Ui.note(this@PagePreviewActivity, "${lookName(f)} applied to all ${pages.size} pages")
         }
     }
 
@@ -229,8 +333,11 @@ class PagePreviewActivity : BaseActivity() {
 
     private fun enterCrop() {
         val pos = pager.currentItem
-        if (pos !in ScanSession.pages.indices || cropBusy) return
+        if (pos !in ScanSession.pages.indices || cropBusy || applyingAll) return
+        val page = ScanSession.pages[pos]
         inCrop = true
+        cropTurns = 0
+        applyRow.visibility = View.GONE
         pager.isUserInputEnabled = false
         pager.visibility = View.GONE
         filterScroll.visibility = View.GONE
@@ -239,18 +346,22 @@ class PagePreviewActivity : BaseActivity() {
         btnLeft.text = "Cancel"
         btnRight.text = "Save crop"
         toolbar.title = "Adjust corners"
-        hint.text = "Drag the corners or edges to fit the page. A magnifier helps with precision."
+        hint.text = "Drag the corners or edges to fit the page"
         cropBusy = true
         progress.visibility = View.VISIBLE
-        val original = ScanSession.pages[pos].original
         lifecycleScope.launch {
-            val bmp = withContext(Dispatchers.IO) { ImageUtils.load(original) }
+            val loaded = withContext(Dispatchers.Default) {
+                val bmp = ImageUtils.load(page.original) ?: return@withContext null
+                val quad = page.quad?.let { PageGeom.fromNorm(it, bmp.width, bmp.height) }
+                    ?: Scanner.detect(bmp) ?: Scanner.defaultQuad(bmp.width, bmp.height)
+                Pair(bmp, quad)
+            }
             progress.visibility = View.GONE
             cropBusy = false
-            if (bmp == null) { Ui.note(this@PagePreviewActivity, "Could not open this page's photo", long = true); exitCrop(); return@launch }
-            cropSource = bmp
-            val quad = withContext(Dispatchers.Default) { Scanner.detect(bmp) } ?: Scanner.defaultQuad(bmp.width, bmp.height)
-            cropView.setImage(bmp, quad)
+            if (!inCrop) return@launch
+            if (loaded == null) { Ui.note(this@PagePreviewActivity, "Could not open this page's photo", long = true); exitCrop(); return@launch }
+            cropSource = loaded.first
+            cropView.setImage(loaded.first, loaded.second)
         }
     }
 
@@ -264,7 +375,7 @@ class PagePreviewActivity : BaseActivity() {
         cropSource = null
         btnLeft.text = "Crop this page"
         btnRight.text = "Done"
-        hint.text = "Swipe left or right for other pages · tap a look below to change this page"
+        hint.text = viewHint
         updateTitle(pager.currentItem)
     }
 
@@ -291,6 +402,7 @@ class PagePreviewActivity : BaseActivity() {
             val rotated = withContext(Dispatchers.Default) { ImageUtils.rotate(bmp, 90f, recycleSrc = false) }
             val quad = withContext(Dispatchers.Default) { Scanner.detect(rotated) }
             cropSource = rotated
+            cropTurns = (cropTurns + 1) % 4
             cropView.setImage(rotated, quad ?: Scanner.defaultQuad(rotated.width, rotated.height))
             progress.visibility = View.GONE
             cropBusy = false
@@ -301,28 +413,35 @@ class PagePreviewActivity : BaseActivity() {
         val pos = pager.currentItem
         val src = cropSource ?: return
         if (cropBusy || pos !in ScanSession.pages.indices) return
+        val page = ScanSession.pages[pos]
         val quad = cropView.getQuad()
-        val filter = highlighted ?: ScanSession.filter ?: Settings.defaultFilter(this)
+        val norm = PageGeom.toNorm(quad, src.width, src.height)
+        val look = page.look ?: ScanSession.filter ?: Settings.defaultFilter(this)
+        val turned = cropTurns != 0
         cropBusy = true
         progress.visibility = View.VISIBLE
         lifecycleScope.launch {
-            val out = withContext(Dispatchers.Default) {
+            val result = withContext(Dispatchers.Default) {
                 val warped = Scanner.warp(src, quad)
-                val filtered = Scanner.applyFilter(warped, filter)
-                val file = Storage.newWorkFile(this@PagePreviewActivity, "jpg")
-                ImageUtils.saveJpeg(filtered, file, 92)
-                filtered.recycle()
-                Pair(warped, file)
+                val file = PageRender.save(this@PagePreviewActivity, warped, look)
+                warped.recycle()
+                // turned here: keep the turned photo, so the remembered corners match it
+                val newOriginal = if (turned) Storage.newWorkFile(this@PagePreviewActivity, "jpg").also { ImageUtils.saveJpeg(src, it, 92) } else null
+                Pair(file, newOriginal)
             }
             progress.visibility = View.GONE
             cropBusy = false
-            if (pos in ScanSession.pages.indices) {
-                ScanSession.pages[pos].page = out.second
-                pagerAdapter.notifyItemChanged(pos)
-            }
+            result.second?.let { page.original = it }
+            page.quad = norm
+            page.page = result.first
+            page.look = look
+            cachedKey = null
+            val i = ScanSession.pages.indexOf(page)
+            if (i >= 0) pagerAdapter.notifyItemChanged(i)
+            ScanSession.save(this@PagePreviewActivity)
             exitCrop()
-            // the page is cropped differently now, so the look strip needs to match the new shape
-            loadLookStripFor(pos)
+            // the page's shape changed, so the look thumbnails are rebuilt to match
+            loadLookStripFor(pager.currentItem)
         }
     }
 

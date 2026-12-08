@@ -34,4 +34,16 @@
     <color name="dock_icon">#3A4255</color>
     <!-- navigation bar background on Android 8.0 (dark buttons need 8.1+) -->
     <color name="nav_bar_scrim">#66000000</color>
+    <!-- glass bars (light mode) -->
+    <color name="glass_top">#E8FFFFFF</color>
+    <color name="glass_bottom">#D4F1F4F9</color>
+    <color name="glass_edge">#240E1116</color>
+    <color name="glass_rim">#D9FFFFFF</color>
+    <color name="glass_sheen">#B3FFFFFF</color>
+    <!-- smoked glass for white controls over the page (same in both modes) -->
+    <color name="smoke_top">#B8394050</color>
+    <color name="smoke_bottom">#D10F131B</color>
+    <color name="smoke_edge">#59000000</color>
+    <color name="smoke_rim">#4DFFFFFF</color>
+    <color name="smoke_sheen">#2EFFFFFF</color>
 </resources>

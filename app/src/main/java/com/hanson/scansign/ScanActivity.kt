@@ -39,8 +39,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** One scanned page: the original photo (for re-cropping) and the processed page image. */
-data class ScanPage(val original: File, var page: File)
+/**
+ * One scanned page: the original photo (for re-cropping), the processed page image, the crop
+ * corners as fractions of the original (x0,y0..x3,y3; null = not known yet) and the page's look.
+ * Remembering the corners means changing a look later never loses a hand-adjusted crop.
+ */
+class ScanPage(var original: File, var page: File, var quad: FloatArray? = null, var look: ScanFilter? = null)
+
+/** Crop corners kept as fractions of the photo's size, so they fit any loaded resolution. */
+object PageGeom {
+    fun full() = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+    fun toNorm(q: List<android.graphics.PointF>, w: Int, h: Int) =
+        FloatArray(8) { i -> val p = q[i / 2]; if (i % 2 == 0) p.x / w else p.y / h }
+    fun fromNorm(n: FloatArray, w: Int, h: Int) =
+        List(4) { android.graphics.PointF(n[it * 2] * w, n[it * 2 + 1] * h) }
+    /** The same corners after the photo is turned 90° clockwise. */
+    fun rotate90(n: FloatArray) = FloatArray(8) { i -> val k = i / 2; if (i % 2 == 0) 1f - n[k * 2 + 1] else n[k * 2] }
+    fun encode(n: FloatArray?) = n?.joinToString(",") ?: ""
+    fun decode(s: String?): FloatArray? =
+        s?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 8 }?.toFloatArray()
+}
 
 /**
  * Pages of the document being scanned. Kept on disk too, so "Keep for later" still works after
@@ -60,7 +78,10 @@ object ScanSession {
     /** Remembers the pages (paths only) and the chosen look. */
     fun save(c: Context) {
         val arr = org.json.JSONArray()
-        for (p in pages) arr.put(org.json.JSONArray().put(p.original.absolutePath).put(p.page.absolutePath))
+        for (p in pages) arr.put(
+            org.json.JSONArray().put(p.original.absolutePath).put(p.page.absolutePath)
+                .put(PageGeom.encode(p.quad)).put(p.look?.name ?: "")
+        )
         prefs(c).edit().putString("pages", arr.toString()).putString("filter", filter?.name).apply()
     }
 
@@ -74,7 +95,11 @@ object ScanSession {
             for (i in 0 until arr.length()) {
                 val e = arr.getJSONArray(i)
                 val o = File(e.getString(0)); val p = File(e.getString(1))
-                if (p.exists()) pages.add(ScanPage(if (o.exists()) o else p, p)) else missing++
+                if (!p.exists()) { missing++; continue }
+                val look = e.optString(3).let { n -> ScanFilter.values().firstOrNull { it.name == n } }
+                // a missing original means the page itself is all that's left: treat it as already cropped
+                if (o.exists()) pages.add(ScanPage(o, p, PageGeom.decode(e.optString(2)), look))
+                else pages.add(ScanPage(p, p, PageGeom.full(), look))
             }
             filter = prefs(c).getString("filter", null)?.let { n -> ScanFilter.values().firstOrNull { it.name == n } }
         } catch (_: Throwable) {}
@@ -138,8 +163,9 @@ class ScanActivity : BaseActivity() {
     ) { uris -> importUris(uris) }
 
     private val previewLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        // a page's look may have changed while previewing: refresh the thumbnails
+        // a page's look or crop may have changed while previewing: refresh the thumbnails
         adapter.notifyDataSetChanged()
+        refreshEmpty()
     }
 
     private fun openPreview(index: Int) {
@@ -151,11 +177,15 @@ class ScanActivity : BaseActivity() {
         val out = res.data?.getStringExtra(CropActivity.EXTRA_OUT)
         val original = currentOriginal
         if (res.resultCode == Activity.RESULT_OK && out != null && original != null) {
+            val quad = res.data?.getFloatArrayExtra(CropActivity.EXTRA_QUAD)
+            val look = res.data?.getStringExtra(CropActivity.EXTRA_LOOK)?.let { n -> ScanFilter.values().firstOrNull { it.name == n } }
+            // turned while cropping: the turned photo becomes the page's original
+            val orig = res.data?.getStringExtra(CropActivity.EXTRA_ORIGINAL)?.let { File(it) } ?: original
             if (editIndex in ScanSession.pages.indices) {
-                ScanSession.pages[editIndex].page = File(out)
+                ScanSession.pages[editIndex].apply { page = File(out); this.original = orig; this.quad = quad; this.look = look }
                 adapter.notifyItemChanged(editIndex)
             } else {
-                ScanSession.pages.add(ScanPage(original, File(out)))
+                ScanSession.pages.add(ScanPage(orig, File(out), quad, look))
                 adapter.notifyItemInserted(ScanSession.pages.size - 1)
                 list.scrollToPosition(ScanSession.pages.size - 1)
             }
@@ -273,13 +303,14 @@ class ScanActivity : BaseActivity() {
                 origs.mapNotNull { orig ->
                     done++
                     if (origs.size > 1) runOnUiThread { busyText?.text = "Applying $lookName · page $done of ${origs.size}" }
-                    if (filter == ScanFilter.ORIGINAL) return@mapNotNull ScanPage(orig, orig)
-                    val bmp = ImageUtils.load(orig) ?: return@mapNotNull ScanPage(orig, orig)
+                    // the AI scanner already cropped these pages: the whole photo is the page
+                    if (filter == ScanFilter.ORIGINAL) return@mapNotNull ScanPage(orig, orig, PageGeom.full(), filter)
+                    val bmp = ImageUtils.load(orig) ?: return@mapNotNull ScanPage(orig, orig, PageGeom.full(), ScanFilter.ORIGINAL)
                     val out = Storage.newWorkFile(this@ScanActivity, "jpg")
                     val f = Scanner.applyFilter(bmp, filter)
                     ImageUtils.saveJpeg(f, out, 92)
                     f.recycle(); bmp.recycle()
-                    ScanPage(orig, out)
+                    ScanPage(orig, out, PageGeom.full(), filter)
                 }
             }
             ScanSession.pages.addAll(pages)
@@ -466,14 +497,17 @@ class ScanActivity : BaseActivity() {
             val turned = withContext(Dispatchers.Default) {
                 val p = turn(page.page) ?: return@withContext null
                 // the original turns too, so re-cropping later keeps the new orientation
-                val o = if (page.original.absolutePath == page.page.absolutePath) p else (turn(page.original) ?: page.original)
+                val o = if (page.original.absolutePath == page.page.absolutePath) p else turn(page.original)
                 Pair(o, p)
             }
             progress.visibility = View.GONE
             if (turned != null) {
                 val i = ScanSession.pages.indexOf(page)
                 if (i >= 0) {
-                    ScanSession.pages[i] = ScanPage(turned.first, turned.second)
+                    val o = turned.first
+                    // the crop corners turn with the photo; if the photo couldn't be turned, forget them
+                    ScanSession.pages[i] = if (o != null) ScanPage(o, turned.second, page.quad?.let { PageGeom.rotate90(it) }, page.look)
+                        else ScanPage(page.original, turned.second, null, page.look)
                     adapter.notifyItemChanged(i)
                     refreshEmpty()
                 }
