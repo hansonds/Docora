@@ -42,15 +42,22 @@ class CropActivity : BaseActivity() {
         const val EXTRA_MODE = "mode"
         const val EXTRA_OUT = "out"
         const val EXTRA_HINT = "hint"
+        const val EXTRA_PICK = "pick_filter"
         const val MODE_DOC = "doc"
         const val MODE_SIG = "sig"
 
-        /** [hint] = live-camera corners as fractions (x0,y0,...,x3,y3), used if detection on the photo fails. */
-        fun intent(ctx: Context, src: File, mode: String, hint: FloatArray? = null) =
+        /**
+         * [hint] = live-camera corners as fractions (x0,y0,...,x3,y3), used if detection on the photo fails.
+         * [pick] = show the "pick a look" step after cropping. Best scanner apps don't ask this on every
+         * new page — they just apply the best look automatically — so this defaults to false and is only
+         * turned on when the user explicitly asks to change a page's look afterwards.
+         */
+        fun intent(ctx: Context, src: File, mode: String, hint: FloatArray? = null, pick: Boolean = false) =
             Intent(ctx, CropActivity::class.java)
                 .putExtra(EXTRA_SRC, src.absolutePath)
                 .putExtra(EXTRA_MODE, mode)
                 .putExtra(EXTRA_HINT, hint)
+                .putExtra(EXTRA_PICK, pick)
     }
 
     private lateinit var toolbar: MaterialToolbar
@@ -70,6 +77,7 @@ class CropActivity : BaseActivity() {
     private var warpedSmall: Bitmap? = null
     private var filter = ScanFilter.AUTO
     private var mode = MODE_DOC
+    private var pickFilter = false
     private var inFilterStep = false
     private var busy = false
     private val thumbCards = LinkedHashMap<ScanFilter, MaterialCardView>()
@@ -91,6 +99,7 @@ class CropActivity : BaseActivity() {
         btnNext = findViewById(R.id.btnNext)
 
         mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_DOC
+        pickFilter = intent.getBooleanExtra(EXTRA_PICK, false)
         // a document keeps the look chosen on its first page
         filter = if (mode == MODE_SIG) Settings.defaultFilter(this) else ScanSession.filter ?: Settings.defaultFilter(this)
 
@@ -273,10 +282,19 @@ class CropActivity : BaseActivity() {
                 val s = 1400f / max(w.width, w.height)
                 if (s < 1f) Bitmap.createScaledBitmap(w, (w.width * s).toInt(), (w.height * s).toInt(), true) else w
             }
-            showFilterStep(true)
-            setBusy(false)
-            refreshPreview()
-            warpedSmall?.let { buildFilterThumbnails(it) }
+            if (pickFilter) {
+                // explicitly asked to change this page's look: show the look step, as before.
+                showFilterStep(true)
+                setBusy(false)
+                refreshPreview()
+                warpedSmall?.let { buildFilterThumbnails(it) }
+            } else {
+                // best scanner apps don't stop to ask after every page — they apply the best
+                // look right away. This document's look was already chosen (or defaults to the
+                // smart "Auto" look); use it directly and save the page in one step.
+                filter = ScanSession.filter ?: Settings.defaultFilter(this@CropActivity)
+                savePage()
+            }
         }
     }
 

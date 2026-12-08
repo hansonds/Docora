@@ -252,12 +252,10 @@ class ScanActivity : BaseActivity() {
         lifecycleScope.launch {
             val origs = withContext(Dispatchers.IO) { uris.mapNotNull { u -> Storage.copyUriToWork(this@ScanActivity, u, "jpg") } }
             if (origs.isEmpty()) { hideBusy(); return@launch }
-            // first pages of a new document: let the user pick the look, then use it for every page.
-            // The AI scanner has already cleaned the pages, so "As scanned" is the default.
-            val filter = ScanSession.filter ?: (if (App.openCvReady) chooseFilter(origs[0], ScanFilter.ORIGINAL) else {
-                Ui.note(this@ScanActivity, "Page looks aren't available on this phone — pages are kept as scanned", long = true)
-                ScanFilter.ORIGINAL
-            }).also { ScanSession.filter = it }
+            // Best scanner apps don't stop to ask which look to use — they just apply a sensible
+            // one automatically (you can still change it afterwards from a page's menu). The AI
+            // scanner has already cleaned the pages, so "As scanned" is used here without asking.
+            val filter = (ScanSession.filter ?: ScanFilter.ORIGINAL).also { ScanSession.filter = it }
             val lookName = if (filter == ScanFilter.ORIGINAL) "As scanned" else filter.label
             showBusy("Processing…", "Applying $lookName" + if (origs.size > 1) " · page 1 of ${origs.size}" else "")
             var done = 0
@@ -278,72 +276,6 @@ class ScanActivity : BaseActivity() {
             adapter.notifyDataSetChanged()
             list.scrollToPosition(ScanSession.pages.size - 1)
             hideBusy()
-        }
-    }
-
-    /**
-     * Shows the first page in every look side by side and returns the one picked
-     * (closing the picker keeps the default from Settings).
-     */
-    private suspend fun chooseFilter(sample: File, preferred: ScanFilter? = null): ScanFilter {
-        val def = preferred ?: Settings.defaultFilter(this)
-        fun name(f: ScanFilter) = if (f == ScanFilter.ORIGINAL && preferred == ScanFilter.ORIGINAL) "As scanned" else f.label
-        showBusy("Preparing looks…", "Showing your page in every style")
-        val previews = withContext(Dispatchers.Default) {
-            val small = ImageUtils.load(sample, 520) ?: return@withContext null
-            val out = ScanFilter.values().associateWith { f -> try { Scanner.applyFilter(small, f) } catch (_: Throwable) { small } }
-            out
-        } ?: return def
-        busyCard?.visibility = View.GONE
-        return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
-            val d = resources.displayMetrics.density
-            val cols = if (Ui.isTablet(this)) 5 else 3
-            val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding((16 * d).toInt(), (4 * d).toInt(), (16 * d).toInt(), 0) }
-            grid.addView(TextView(this).apply {
-                text = "Every page of this document will use it. You can still change single pages later."
-                textSize = 13f
-                setTextColor(ContextCompat.getColor(this@ScanActivity, R.color.md_on_surface_variant))
-                setPadding(0, 0, 0, (10 * d).toInt())
-            })
-            var dialog: androidx.appcompat.app.AlertDialog? = null
-            var picked: ScanFilter? = null
-            val accent = ContextCompat.getColor(this, Themes.accent(this).primary)
-            for (row in ScanFilter.values().toList().chunked(cols)) {
-                val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                grid.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (10 * d).toInt() })
-                for (f in row) {
-                    val card = com.google.android.material.card.MaterialCardView(this).apply {
-                        radius = 14 * d
-                        strokeWidth = if (f == def) (3 * d).toInt() else (1 * d).toInt()
-                        strokeColor = if (f == def) accent else ContextCompat.getColor(this@ScanActivity, R.color.md_outline)
-                        cardElevation = 0f
-                        isClickable = true
-                        setOnClickListener { picked = f; dialog?.dismiss() }
-                    }
-                    val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL; setPadding((6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt(), (8 * d).toInt()) }
-                    inner.addView(android.widget.ImageView(this).apply {
-                        setImageBitmap(previews[f]); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                        setBackgroundColor(Ui.surfaceVariant(this@ScanActivity))
-                    }, LinearLayout.LayoutParams(-1, (130 * d).toInt()))
-                    inner.addView(TextView(this).apply {
-                        text = if (f == def) "${name(f)} ★" else name(f)
-                        textSize = 12.5f; gravity = android.view.Gravity.CENTER
-                        setTypeface(typeface, if (f == def) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-                        setPadding(0, (6 * d).toInt(), 0, 0)
-                    })
-                    card.addView(inner)
-                    line.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = (8 * d).toInt() })
-                }
-                // keep the last row's tiles the same size as the others
-                repeat(cols - row.size) { line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginEnd = (8 * d).toInt() }) }
-            }
-            dialog = MaterialAlertDialogBuilder(this)
-                .setTitle("Choose a look for this document")
-                .setView(android.widget.ScrollView(this).apply { addView(grid) })
-                .setNegativeButton("Use ${name(def)}") { _, _ -> picked = def }
-                .setOnDismissListener { if (cont.isActive) cont.resume(picked ?: def) }
-                .show()
-            cont.invokeOnCancellation { try { dialog?.dismiss() } catch (_: Throwable) {} }
         }
     }
 
@@ -474,7 +406,7 @@ class ScanActivity : BaseActivity() {
                     fromCamera = false
                     editIndex = index
                     currentOriginal = pages[index].original
-                    cropLauncher.launch(CropActivity.intent(this, pages[index].original, CropActivity.MODE_DOC))
+                    cropLauncher.launch(CropActivity.intent(this, pages[index].original, CropActivity.MODE_DOC, pick = true))
                 }
                 2 -> rotatePage(index)
                 3 -> if (index > 0) {
