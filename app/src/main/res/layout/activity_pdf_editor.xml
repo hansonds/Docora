@@ -457,10 +457,14 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- inset from the bar's rounded ends, with soft fades, so tools slide in under the glass -->
             <HorizontalScrollView
                 android:id="@+id/toolsScroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginHorizontal="12dp"
+                android:fadingEdgeLength="22dp"
+                android:requiresFadingEdge="horizontal"
                 android:scrollbars="none">
 
                 <LinearLayout

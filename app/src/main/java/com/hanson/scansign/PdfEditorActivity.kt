@@ -2139,6 +2139,15 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         for ((id, r) in listOf(R.id.topBar to 32f, R.id.findBar to 32f, R.id.dock to 32f, R.id.undoBox to 22f, R.id.pagePill to 17f)) {
             val v = findViewById<View>(id) ?: continue
             v.background = GlassBarDrawable(v, backdrop, r)
+            // keep everything inside the bar's rounded shape (tools scroll in, not past its ends)
+            val rad = r * resources.displayMetrics.density
+            v.outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, rad)
+                    outline.alpha = 0f
+                }
+            }
+            v.clipToOutline = true
         }
         findViewById<View>(R.id.btnBack)?.background = GlassTileDrawable(this, 14f)
     }

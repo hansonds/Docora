@@ -80,14 +80,25 @@ object FastBlur {
     }
 }
 
-/** Links the glass bars to the page view: they redraw whenever the pages move. */
+/**
+ * Links the glass bars to the page view: a bar redraws whenever the pages move, and also
+ * whenever the bar itself moves (sliding in/out), so it always shows what's really behind it.
+ */
 class GlassBackdrop(val source: PdfDocView) {
-    private val hosts = ArrayList<View>()
+    private val bars = ArrayList<GlassBarDrawable>()
 
-    fun addHost(v: View) { if (v !in hosts) hosts.add(v) }
+    init {
+        // every frame: any bar that moved since it last drew must redraw at its new spot
+        source.viewTreeObserver.addOnPreDrawListener {
+            for (b in bars) if (b.moved()) b.hostView.invalidate()
+            true
+        }
+    }
+
+    fun add(b: GlassBarDrawable) { if (b !in bars) bars.add(b) }
 
     /** Called as the page view draws: the bars redraw in the same frame. */
-    fun requestUpdate() { for (v in hosts) v.invalidate() }
+    fun requestUpdate() { for (b in bars) b.hostView.invalidate() }
 }
 
 /** Background of a frosted bar: blurred pages + a light frost, a bright glass rim and a top shine. */
@@ -108,7 +119,21 @@ class GlassBarDrawable(
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f * d; color = 0x52000000 }
     private val fallback = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB8E4E8EF.toInt() }
 
-    init { backdrop?.addHost(host) }
+    val hostView: View get() = host
+    /** Where the bar was (relative to the pages) the last time it drew. */
+    private var lastDx = Int.MIN_VALUE
+    private var lastDy = Int.MIN_VALUE
+
+    init { backdrop?.add(this) }
+
+    /** True if the bar has moved relative to the pages since it last drew. */
+    fun moved(): Boolean {
+        val bd = backdrop ?: return false
+        if (host.visibility != View.VISIBLE || host.alpha <= 0f) return false
+        host.getLocationInWindow(hl)
+        bd.source.getLocationInWindow(sl)
+        return sl[0] - hl[0] != lastDx || sl[1] - hl[1] != lastDy
+    }
 
     override fun onBoundsChange(b: Rect) {
         super.onBoundsChange(b)
@@ -136,8 +161,10 @@ class GlassBarDrawable(
             // the pages behind this bar, blurred, at exactly where they are right now
             host.getLocationInWindow(hl)
             bd.source.getLocationInWindow(sl)
+            lastDx = sl[0] - hl[0]
+            lastDy = sl[1] - hl[1]
             canvas.save()
-            canvas.translate((sl[0] - hl[0]).toFloat(), (sl[1] - hl[1]).toFloat())
+            canvas.translate(lastDx.toFloat(), lastDy.toFloat())
             bd.source.drawBlurred(canvas)
             canvas.restore()
             canvas.drawRect(rect, frost)
