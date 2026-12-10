@@ -67,6 +67,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
 
     override val recreateOnThemeChange = false
     private lateinit var toolbar: MaterialToolbar
+    private lateinit var docTitle: TextView
+    private lateinit var docSub: TextView
     private lateinit var doc: PdfDocView
     private lateinit var pagePill: TextView
     private lateinit var formBanner: TextView
@@ -142,6 +144,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_pdf_editor)
         toolbar = findViewById(R.id.toolbar)
+        docTitle = findViewById(R.id.docTitle)
+        docSub = findViewById(R.id.docSub)
         doc = findViewById(R.id.doc)
         pagePill = findViewById(R.id.pagePill)
         formBanner = findViewById(R.id.formBanner)
@@ -166,7 +170,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         source = if (path != null) File(path) else File(cacheDir, "opening.pdf")
         Storage.markInUse(source)
         displayName = intent.getStringExtra(EXTRA_NAME) ?: if (path != null) source.name else "document.pdf"
-        toolbar.title = displayName
+        docTitle.text = displayName
         findViewById<View>(R.id.btnBack).setOnClickListener { confirmLeave() }
         doc.listener = this
         setupGlass()
@@ -228,7 +232,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             }
             source = f
             displayName = name
-            toolbar.title = name
+            docTitle.text = name
             open(null)
         }
     }
@@ -349,7 +353,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         savedIndex = hIndex
         doc.drawAllValues = !p.valuesBaked && p.fields.isNotEmpty()
         setLoading(false, null)
-        toolbar.subtitle = "${p.geoms.size} page${if (p.geoms.size == 1) "" else "s"}" +
+        docSub.text = "${p.geoms.size} page${if (p.geoms.size == 1) "" else "s"}" +
             (if (p.fields.isNotEmpty()) " · ${p.fields.size} form fields" else "")
         pagePill.visibility = View.VISIBLE
         undoBox.visibility = View.VISIBLE
@@ -408,7 +412,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             }
         }
         doc.drawAllValues = !full.valuesBaked && full.fields.isNotEmpty()
-        toolbar.subtitle = "${full.geoms.size} page${if (full.geoms.size == 1) "" else "s"}" +
+        docSub.text = "${full.geoms.size} page${if (full.geoms.size == 1) "" else "s"}" +
             if (full.fields.isNotEmpty()) " · ${full.fields.size} form fields" else ""
         if (!full.editable) Ui.note(this, "This PDF can be viewed, but it can't be edited", long = true)
     }
@@ -2149,7 +2153,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             }
             v.clipToOutline = true
         }
-        findViewById<View>(R.id.btnBack)?.background = GlassTileDrawable(this, 14f)
+        findViewById<View>(R.id.btnBack)?.background = GlassTileDrawable(this, 11f)
     }
 
     private fun setupToolbarMenu() {
@@ -2158,9 +2162,9 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         // each top-bar icon sits on its own 3D glass tile, all in the same dark ink (Save too)
         m.add(0, 12, 0, "Find").setIcon(GlassIcons.tiled(this, R.drawable.ic_search)).setShowAsAction(always)
         m.add(0, 10, 0, "Compress").setIcon(GlassIcons.tiled(this, R.drawable.ic_compress)).setShowAsAction(always)
+        m.add(0, 5, 0, "Share").setIcon(GlassIcons.tiled(this, R.drawable.ic_share)).setShowAsAction(always)
         m.add(0, 3, 1, "Save").setIcon(GlassIcons.tiled(this, R.drawable.ic_save)).setShowAsAction(always)
         m.add(0, 11, 2, "Full screen").setIcon(R.drawable.ic_fullscreen)
-        m.add(0, 5, 3, "Share…")
         m.add(0, 8, 4, "Print")
         m.add(0, 9, 5, "Night reading").apply { isCheckable = true; isChecked = getSharedPreferences("view", MODE_PRIVATE).getBoolean("night", false) }
         m.add(0, 4, 6, "Go to page")
@@ -2168,9 +2172,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         m.add(0, 6, 8, "More PDF tools")
         // dark ink on the frosted top bar, in light and dark mode alike
         val ink = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
-        toolbar.overflowIcon?.mutate()?.setTint(ink)
-        toolbar.setTitleTextColor(ink)
-        toolbar.setSubtitleTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink_soft))
+        // ⋮ on the same glass tile as the other icons
+        GlassIcons.tiled(this, R.drawable.ic_more)?.let { toolbar.overflowIcon = it } ?: toolbar.overflowIcon?.mutate()?.setTint(ink)
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 11 -> setFullscreen(true)
@@ -3000,7 +3003,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         renderer = null
         source = file
         displayName = file.name
-        toolbar.title = displayName
+        docTitle.text = displayName
         restorePage = page
         open(null)
     }

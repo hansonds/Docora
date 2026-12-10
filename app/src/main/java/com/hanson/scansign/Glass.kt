@@ -118,6 +118,12 @@ class GlassBarDrawable(
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f * d }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f * d; color = 0x52000000 }
     private val fallback = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB8E4E8EF.toInt() }
+    /** Real glass makes colours behind it look a little richer, not washed out. */
+    private val vivid = Paint().apply {
+        colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(1.35f) })
+    }
+    /** Thin bright highlight just inside the top edge — the "wet glass" glint. */
+    private val glint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f * d }
 
     val hostView: View get() = host
     /** Where the bar was (relative to the pages) the last time it drew. */
@@ -139,9 +145,10 @@ class GlassBarDrawable(
         super.onBoundsChange(b)
         val top = b.top.toFloat(); val bot = b.bottom.toFloat(); val h = b.height().toFloat()
         // light frosting: enough to read dark icons, still clearly see-through
-        frost.shader = LinearGradient(0f, top, 0f, bot, 0x14FFFFFF, 0x08F2F5FA, Shader.TileMode.CLAMP)
-        shine.shader = LinearGradient(0f, top, 0f, top + h * 0.35f, 0x33FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        frost.shader = LinearGradient(0f, top, 0f, bot, 0x0AFFFFFF, 0x05F2F5FA, Shader.TileMode.CLAMP)
+        shine.shader = LinearGradient(0f, top, 0f, top + h * 0.3f, 0x24FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         shade.shader = LinearGradient(0f, bot - h * 0.45f, 0f, bot, 0x00000000, 0x141A2030, Shader.TileMode.CLAMP)
+        glint.shader = LinearGradient(0f, top, 0f, top + h * 0.28f, 0xCCFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
         // glass edge: very bright on top, fading, catching a little light again at the bottom
         rim.shader = LinearGradient(0f, top, 0f, bot,
             intArrayOf(0xFAFFFFFF.toInt(), 0x47FFFFFF, 0x8CFFFFFF.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
@@ -163,7 +170,7 @@ class GlassBarDrawable(
             bd.source.getLocationInWindow(sl)
             lastDx = sl[0] - hl[0]
             lastDy = sl[1] - hl[1]
-            canvas.save()
+            canvas.saveLayer(rect, vivid)
             canvas.translate(lastDx.toFloat(), lastDy.toFloat())
             bd.source.drawBlurred(canvas)
             canvas.restore()
@@ -177,6 +184,9 @@ class GlassBarDrawable(
         val hw = rim.strokeWidth / 2
         rect.set(b.left + hw, b.top + hw, b.right - hw, b.bottom - hw)
         canvas.drawRoundRect(rect, r - hw, r - hw, rim)
+        val gi = 2.6f * d
+        rect.set(b.left + gi, b.top + gi, b.right - gi, b.bottom - gi)
+        canvas.drawRoundRect(rect, r - gi, r - gi, glint)
         val ew = edge.strokeWidth / 2
         rect.set(b.left + ew, b.top + ew, b.right - ew, b.bottom - ew)
         canvas.drawRoundRect(rect, r, r, edge)
