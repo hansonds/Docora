@@ -2161,7 +2161,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         val always = android.view.MenuItem.SHOW_AS_ACTION_ALWAYS
         // each top-bar icon sits on its own 3D glass tile, all in the same dark ink (Save too)
         m.add(0, 12, 0, "Find").setIcon(GlassIcons.tiled(this, R.drawable.ic_search)).setShowAsAction(always)
-        m.add(0, 10, 0, "Compress").setIcon(GlassIcons.tiled(this, R.drawable.ic_compress)).setShowAsAction(always)
         m.add(0, 5, 0, "Share").setIcon(GlassIcons.tiled(this, R.drawable.ic_share)).setShowAsAction(always)
         m.add(0, 3, 1, "Save").setIcon(GlassIcons.tiled(this, R.drawable.ic_save)).setShowAsAction(always)
         m.add(0, 11, 2, "Full screen").setIcon(R.drawable.ic_fullscreen)

@@ -211,4 +211,18 @@
         <item name="android:textColorHint">@color/frost_ink_soft</item>
         <item name="actionMenuTextColor">@color/frost_ink</item>
     </style>
+    <!-- the ⋮ menu of the frosted top bar: light card with dark, readable text (both modes) -->
+    <style name="ThemeOverlay.App.FrostPopup" parent="">
+        <item name="colorSurface">#FFFFFFFF</item>
+        <item name="colorSurfaceContainer">#FFF7F8FB</item>
+        <item name="colorSurfaceContainerHigh">#FFF7F8FB</item>
+        <item name="colorOnSurface">@color/frost_ink</item>
+        <item name="colorOnSurfaceVariant">@color/frost_ink_soft</item>
+        <item name="android:textColorPrimary">@color/frost_ink</item>
+        <item name="android:textColorSecondary">@color/frost_ink_soft</item>
+        <item name="colorControlNormal">@color/frost_ink_soft</item>
+        <item name="popupMenuBackground">@drawable/bg_frost_menu</item>
+        <item name="android:popupBackground">@drawable/bg_frost_menu</item>
+        <item name="android:textColor">@color/frost_ink</item>
+    </style>
 </resources>

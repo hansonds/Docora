@@ -252,7 +252,8 @@
                 android:background="@android:color/transparent"
                 android:minHeight="0dp"
                 app:contentInsetStart="0dp"
-                app:contentInsetStartWithNavigation="0dp" />
+                app:contentInsetStartWithNavigation="0dp"
+                app:popupTheme="@style/ThemeOverlay.App.FrostPopup" />
         </LinearLayout>
     </LinearLayout>
 
