@@ -2140,7 +2140,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private fun setupGlass() {
         val backdrop = GlassBackdrop(doc)
         doc.onDrawn = { backdrop.requestUpdate() }
-        for ((id, r) in listOf(R.id.topBar to 32f, R.id.findBar to 32f, R.id.dock to 32f, R.id.undoBox to 22f, R.id.pagePill to 17f)) {
+        for ((id, r) in listOf(R.id.topBar to 32f, R.id.findBar to 32f, R.id.dock to 32f, R.id.undoBox to 17f, R.id.pagePill to 17f)) {
             val v = findViewById<View>(id) ?: continue
             v.background = GlassBarDrawable(v, backdrop, r)
             // keep everything inside the bar's rounded shape (tools scroll in, not past its ends)
@@ -2153,7 +2153,31 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             }
             v.clipToOutline = true
         }
-        findViewById<View>(R.id.btnBack)?.background = GlassTileDrawable(this, 11f)
+        // top bar: every button on the same 3D glass tile
+        for (id in intArrayOf(R.id.btnBack, R.id.btnTopFind, R.id.btnTopShare, R.id.btnTopSave, R.id.btnTopMore))
+            findViewById<View>(id)?.background = GlassTileDrawable(this, 11f)
+        findViewById<View>(R.id.btnTopFind)?.setOnClickListener { toolbar.menu.performIdentifierAction(12, 0) }
+        findViewById<View>(R.id.btnTopShare)?.setOnClickListener { toolbar.menu.performIdentifierAction(5, 0) }
+        findViewById<View>(R.id.btnTopSave)?.setOnClickListener { toolbar.menu.performIdentifierAction(3, 0) }
+        findViewById<View>(R.id.btnTopMore)?.setOnClickListener { showMoreMenu(it) }
+    }
+
+    /** The ⋮ menu: the remaining actions, on a light card that's easy to read. */
+    private fun showMoreMenu(anchor: View) {
+        val ctx = android.view.ContextThemeWrapper(this, R.style.ThemeOverlay_App_FrostPopup)
+        val pop = android.widget.PopupMenu(ctx, anchor, android.view.Gravity.END)
+        val src = toolbar.menu
+        for (i in 0 until src.size()) {
+            val mi = src.getItem(i)
+            if (mi.itemId == 12 || mi.itemId == 5 || mi.itemId == 3 || !mi.isVisible) continue
+            pop.menu.add(0, mi.itemId, i, mi.title).apply {
+                isCheckable = mi.isCheckable
+                isChecked = mi.isChecked
+                isEnabled = mi.isEnabled
+            }
+        }
+        pop.setOnMenuItemClickListener { item -> src.performIdentifierAction(item.itemId, 0); true }
+        pop.show()
     }
 
     private fun setupToolbarMenu() {
