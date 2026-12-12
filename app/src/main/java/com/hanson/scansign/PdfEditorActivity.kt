@@ -2165,12 +2165,18 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     /** The ⋮ menu: the remaining actions, on a light card that's easy to read. */
     private fun showMoreMenu(anchor: View) {
         val ctx = android.view.ContextThemeWrapper(this, R.style.ThemeOverlay_App_FrostPopup)
-        val pop = android.widget.PopupMenu(ctx, anchor, android.view.Gravity.END)
+        // AppCompat's popup follows our light card style (the plain Android one stayed black)
+        val pop = androidx.appcompat.widget.PopupMenu(ctx, anchor, android.view.Gravity.END)
+        val ink = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
         val src = toolbar.menu
         for (i in 0 until src.size()) {
             val mi = src.getItem(i)
             if (mi.itemId == 12 || mi.itemId == 5 || mi.itemId == 3 || !mi.isVisible) continue
-            pop.menu.add(0, mi.itemId, i, mi.title).apply {
+            // dark text set on the title itself, so it stays readable whatever the theme
+            val title = android.text.SpannableString(mi.title ?: "").apply {
+                setSpan(android.text.style.ForegroundColorSpan(ink), 0, length, 0)
+            }
+            pop.menu.add(0, mi.itemId, i, title).apply {
                 isCheckable = mi.isCheckable
                 isChecked = mi.isChecked
                 isEnabled = mi.isEnabled

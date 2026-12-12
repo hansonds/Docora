@@ -224,6 +224,13 @@
         <item name="popupMenuBackground">@drawable/bg_frost_menu</item>
         <item name="android:popupBackground">@drawable/bg_frost_menu</item>
         <item name="android:textColor">@color/frost_ink</item>
+        <item name="popupMenuStyle">@style/Widget.App.FrostPopupMenu</item>
+        <item name="android:popupMenuStyle">@style/Widget.App.FrostPopupMenu</item>
+    </style>
+
+    <style name="Widget.App.FrostPopupMenu" parent="Widget.Material3.PopupMenu">
+        <item name="android:popupBackground">@drawable/bg_frost_menu</item>
+        <item name="android:popupElevation">8dp</item>
     </style>
     <!-- a small icon button on its own 3D glass tile (top bar) -->
     <style name="Widget.App.GlassTileButton" parent="">
