@@ -1789,6 +1789,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         if (on) { commitEdit(); setTool(ActiveTool.NONE); doc.clearTextSelection() }
         fullscreen = on
         statusStrip.visibility = if (on) View.GONE else View.VISIBLE
+        navStrip.visibility = statusStrip.visibility
         fillScreen = on   // page also fills the camera-hole strip at the top
         val ctl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
         val all = androidx.core.view.WindowInsetsCompat.Type.systemBars()
@@ -2144,8 +2145,11 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         val backdrop = GlassBackdrop(doc)
         doc.onDrawn = { backdrop.requestUpdate(); inkSoon() }
         (editorRoot as FrameLayout).addView(statusStrip, 1, FrameLayout.LayoutParams(-1, 0, android.view.Gravity.TOP))
-        statusStrip.background = GlassBarDrawable(statusStrip, backdrop, 0f, strip = true)
-        statusStrip.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        (editorRoot as FrameLayout).addView(navStrip, 2, FrameLayout.LayoutParams(-1, 0, android.view.Gravity.BOTTOM))
+        for (s in listOf(statusStrip, navStrip)) {
+            s.background = GlassBarDrawable(s, backdrop, 0f, strip = true)
+            s.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
         for ((id, r) in listOf(R.id.topBar to 32f, R.id.findBar to 32f, R.id.dock to 32f, R.id.undoBox to 17f, R.id.pagePill to 17f)) {
             val v = findViewById<View>(id) ?: continue
             v.background = GlassBarDrawable(v, backdrop, r)
@@ -2228,6 +2232,9 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             }
         }
         for (v in listOf(topBar, findBar, dock, pagePill, undoBox)) walk(v)
+        // beside the camera hole in landscape: the same colour as around the pages, not a black band
+        val side = if (doc.nightMode) Color.rgb(24, 26, 31) else androidx.core.content.ContextCompat.getColor(this, R.color.editor_bg)
+        if (side != sideColor) { sideColor = side; findViewById<View>(android.R.id.content).setBackgroundColor(side) }
         // the phone's clock and battery icons lie over the page too
         if (statusStrip.height > 0 && statusStrip.visibility == View.VISIBLE) {
             val dark = wantsLight(statusStrip)
@@ -2246,6 +2253,9 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     override val behindBars = true
     /** The blurred page behind the clock and battery icons. */
     private val statusStrip: View by lazy { View(this) }
+    /** The same behind Back / Home / Recents buttons (not needed for the thin gesture line). */
+    private val navStrip: View by lazy { View(this) }
+    private var sideColor = 0
     private var barTop = 0
     private var barBottom = 0
 
@@ -2264,6 +2274,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         margins(formBanner, dp(88f).toInt() + top, null)
         margins(dock, null, dp(10f).toInt() + bottom)
         statusStrip.layoutParams = statusStrip.layoutParams.apply { height = top }
+        navStrip.layoutParams = navStrip.layoutParams.apply { height = if (usesNavButtons()) bottom else 0 }
     }
 
     /** The ⋮ menu: the actions that don't have a button of their own. */
