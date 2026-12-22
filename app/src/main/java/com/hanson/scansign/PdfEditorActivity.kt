@@ -2274,7 +2274,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         margins(formBanner, dp(88f).toInt() + top, null)
         margins(dock, null, dp(10f).toInt() + bottom)
         statusStrip.layoutParams = statusStrip.layoutParams.apply { height = top }
-        navStrip.layoutParams = navStrip.layoutParams.apply { height = if (usesNavButtons()) bottom else 0 }
+        navStrip.layoutParams = navStrip.layoutParams.apply { height = if (usesNavButtons() || bottom >= dp(40f)) bottom else 0 }
     }
 
     /** The ⋮ menu: the actions that don't have a button of their own. */

@@ -137,7 +137,8 @@ class GlassBarDrawable(
     /** True if the bar has moved relative to the pages since it last drew. */
     fun moved(): Boolean {
         val bd = backdrop ?: return false
-        if (host.visibility != View.VISIBLE || host.alpha <= 0f) return false
+        // a bar without any size never draws: it must not keep asking for a new frame
+        if (host.visibility != View.VISIBLE || host.alpha <= 0f || host.width == 0 || host.height == 0) return false
         host.getLocationInWindow(hl)
         bd.source.getLocationInWindow(sl)
         return sl[0] - hl[0] != lastDx || sl[1] - hl[1] != lastDy
