@@ -21,7 +21,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
-import java.util.Collections
 
 /** Page organiser: reorder (drag), rotate, delete, duplicate, insert blank pages, extract a selection. */
 class OrganizeActivity : BaseActivity() {
@@ -42,7 +41,10 @@ class OrganizeActivity : BaseActivity() {
     private var renderer: PageRenderer? = null
     private val ops = ArrayList<PageOp>()
     private val selected = HashSet<Long>()
-    private val thumbs = HashMap<Int, Bitmap>()
+    /** Page pictures, limited so a very long PDF can't fill the phone's memory. */
+    private val thumbs = object : android.util.LruCache<Int, Bitmap>(
+        minOf(48L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 8).toInt()
+    ) { override fun sizeOf(key: Int, value: Bitmap) = value.byteCount }
     private val pending = HashSet<Int>()
     private var changed = false
     private val adapter = PageAdapter()
@@ -69,7 +71,7 @@ class OrganizeActivity : BaseActivity() {
             override fun onMove(rv: RecyclerView, a: RecyclerView.ViewHolder, b: RecyclerView.ViewHolder): Boolean {
                 val from = a.bindingAdapterPosition; val to = b.bindingAdapterPosition
                 if (from < 0 || to < 0) return false
-                Collections.swap(ops, from, to)
+                ops.add(to, ops.removeAt(from))
                 adapter.notifyItemMoved(from, to)
                 changed = true
                 return true
@@ -220,7 +222,7 @@ class OrganizeActivity : BaseActivity() {
         iv.setImageDrawable(null)
         iv.rotation = 0f
         if (op.src < 0) return
-        val cached = thumbs[op.src]
+        val cached = thumbs.get(op.src)
         if (cached != null) {
             iv.setImageBitmap(if (op.rot == 0) cached else ImageUtils.rotate(cached, op.rot.toFloat(), recycleSrc = false))
             return
@@ -231,7 +233,7 @@ class OrganizeActivity : BaseActivity() {
         r.renderPage(idx, 260, stillWanted = { !isFinishing }) { bmp ->
             pending.remove(idx)
             if (bmp != null) {
-                thumbs[idx] = bmp
+                thumbs.put(idx, bmp)
                 adapter.notifyDataSetChanged()
             }
         }

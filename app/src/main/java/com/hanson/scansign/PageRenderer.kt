@@ -16,11 +16,12 @@ import java.io.File
  */
 class PageRenderer(file: File) {
 
+    // the file first: if it can't be opened, no thread or open file is left behind
+    private val fd: ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    private val renderer = try { PdfRenderer(fd) } catch (e: Throwable) { try { fd.close() } catch (_: Throwable) {}; throw e }
     private val thread = HandlerThread("pdf-render").apply { start() }
     private val worker = Handler(thread.looper)
     private val main = Handler(Looper.getMainLooper())
-    private val fd: ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    private val renderer = PdfRenderer(fd)
     @Volatile private var closed = false
 
     val pageCount: Int = renderer.pageCount

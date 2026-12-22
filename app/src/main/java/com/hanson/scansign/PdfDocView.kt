@@ -378,8 +378,9 @@ class PdfDocView @JvmOverloads constructor(
 
     // ---- paints ----
     private val bgColor = ContextCompat.getColor(context, R.color.editor_bg)
-    private val bgTop = ContextCompat.getColor(context, R.color.editor_bg_top)
-    private val bgBottom = ContextCompat.getColor(context, R.color.editor_bg_bottom)
+    // night reading darkens the space around the pages too, so the bars' light text stays readable
+    private val bgTop get() = if (nightMode) Color.rgb(30, 32, 38) else ContextCompat.getColor(context, R.color.editor_bg_top)
+    private val bgBottom get() = if (nightMode) Color.rgb(18, 19, 23) else ContextCompat.getColor(context, R.color.editor_bg_bottom)
     private val bgPaint = Paint()
     private val pageShadow = Paint().apply { color = Color.argb(28, 0, 0, 0) }
     /** Soft floating shadow under each page (blurred shadows need Android 9+ with hardware drawing). */
@@ -506,6 +507,7 @@ class PdfDocView @JvmOverloads constructor(
                 0f, 0f, 0f, 1f, 0f
             )) else null
             pageFill.color = if (v) Color.BLACK else Color.WHITE
+            bgPaint.shader = null
             invalidate()
         }
 
@@ -517,6 +519,7 @@ class PdfDocView @JvmOverloads constructor(
         this.widgetsByPage = widgets.groupBy { it.page }
         this.items = items
         baseCache.evictAll()
+        retries.clear()
         clearTiles()
         relayout()
         invalidate()
@@ -834,6 +837,8 @@ class PdfDocView @JvmOverloads constructor(
         }
     }
 
+    private val retries = HashMap<Int, Int>()
+
     private fun requestBase(i: Int) {
         val r = renderer ?: return
         if (baseCache.get(i) != null || !pending.add(i)) return
@@ -842,6 +847,10 @@ class PdfDocView @JvmOverloads constructor(
             pending.remove(i)
             if (bmp != null) {
                 baseCache.put(i, bmp)
+                invalidate()
+            } else if (i in visibleRange() && (retries[i] ?: 0) < 3) {
+                // skipped because it was off screen for a moment: it's here again, so draw it
+                retries[i] = (retries[i] ?: 0) + 1
                 invalidate()
             }
         }
@@ -1010,7 +1019,22 @@ class PdfDocView @JvmOverloads constructor(
         set(v) { field = v; invalidate() }
     private val coverPaint = Paint()
 
+    /** Added text, signatures and drawings; in night reading they're inverted together with the page. */
     private fun drawItems(canvas: Canvas, page: Int, pr: RectF) {
+        if (!nightMode || items.none { it.page == page }) { drawItemsPlain(canvas, page, pr); return }
+        val area = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        val layer = canvas.saveLayer(area, bmpPaint)
+        drawItemsPlain(canvas, page, pr)
+        canvas.restoreToCount(layer)
+        // words being typed right now show in their real colours, on their real background
+        val typed = typingItem?.takeIf { it.page == page } ?: return
+        coverPaint.color = typed.coverColor
+        val c = typed.cover
+        canvas.drawRect(pr.left + c.left * pr.width(), pr.top + c.top * pr.height(),
+            pr.left + c.right * pr.width(), pr.top + c.bottom * pr.height(), coverPaint)
+    }
+
+    private fun drawItemsPlain(canvas: Canvas, page: Int, pr: RectF) {
         val s = pxPerPt(page)
         for (item in items) {
             if (item.page != page) continue
@@ -1190,6 +1214,7 @@ class PdfDocView @JvmOverloads constructor(
             zoomAnimator?.cancel()
             lastX = e.x; lastY = e.y
             downX = e.x; downY = e.y
+            itemTouched = false
             mode = pickMode(e.x, e.y)
             if (mode == Mode.PAN && tool != Tool.None && startDrawing(e.x, e.y)) mode = Mode.DRAW
             if (mode != Mode.PAN) parent?.requestDisallowInterceptTouchEvent(true)
@@ -1215,7 +1240,8 @@ class PdfDocView @JvmOverloads constructor(
             }
             Mode.ITEM_MOVE, Mode.ITEM_RESIZE, Mode.ITEM_ROTATE -> {
                 if (e.actionMasked == MotionEvent.ACTION_MOVE && e.pointerCount == 1 && !scaleDetector.isInProgress) {
-                    dragSelected(e.x - lastX, e.y - lastY)
+                    // a tap that wobbles a little is still a tap: it doesn't move the item
+                    if (itemTouched || hypot(e.x - downX, e.y - downY) > touchSlop * 0.6f) dragSelected(e.x - lastX, e.y - lastY)
                 } else if (e.actionMasked == MotionEvent.ACTION_MOVE && e.pointerCount >= 2) {
                     twist(e)
                 }
@@ -1233,7 +1259,7 @@ class PdfDocView @JvmOverloads constructor(
         lastX = e.x; lastY = e.y
 
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
-            if (mode == Mode.ITEM_MOVE || mode == Mode.ITEM_RESIZE || mode == Mode.ITEM_ROTATE) listener?.onItemsChanged()
+            if (itemTouched && (mode == Mode.ITEM_MOVE || mode == Mode.ITEM_RESIZE || mode == Mode.ITEM_ROTATE)) listener?.onItemsChanged()
             if (mode == Mode.ITEM_DELETE && e.actionMasked == MotionEvent.ACTION_UP) deleteSelected()
             twistAngle = Float.NaN
             if (mode == Mode.SEL_START || mode == Mode.SEL_END) notifySelection()
@@ -1273,6 +1299,8 @@ class PdfDocView @JvmOverloads constructor(
     }
 
     private var ignoreTapUntil = 0L
+    /** The selected item really changed during this touch (so there is something to undo). */
+    private var itemTouched = false
 
     private fun deleteSelected() {
         ignoreTapUntil = android.os.SystemClock.uptimeMillis() + 600
@@ -1287,6 +1315,7 @@ class PdfDocView @JvmOverloads constructor(
 
     private fun dragSelected(dx: Float, dy: Float) {
         val s = selected ?: return
+        itemTouched = true
         val pr = pageScreenRect(s.page)
         when (mode) {
             Mode.ITEM_MOVE -> {
@@ -1316,6 +1345,7 @@ class PdfDocView @JvmOverloads constructor(
     }
 
     private fun scaleItem(s: EditItem, factor: Float) {
+        itemTouched = true
         // keep the centre in place so rotated items don't drift
         val before = itemRect(s)
         ItemRender.scaleBy(s, factor)
@@ -1345,6 +1375,7 @@ class PdfDocView @JvmOverloads constructor(
             var d = a - twistAngle
             if (d > 180) d -= 360
             if (d < -180) d += 360
+            itemTouched = true
             s.rotationDeg = s.rotationDeg + d
             invalidate()
         }

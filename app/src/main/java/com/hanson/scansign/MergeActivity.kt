@@ -31,7 +31,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Collections
 
 /** Lists the PDFs to merge; drag to reorder, add or remove, then merge. */
 class MergeActivity : BaseActivity() {
@@ -67,14 +66,12 @@ class MergeActivity : BaseActivity() {
         setContentView(R.layout.activity_merge)
         val tb = findViewById<MaterialToolbar>(R.id.toolbar)
         tb.setNavigationOnClickListener { finish() }
-        tb.menu.add(0, 1, 0, "Reverse order")
-        tb.menu.add(0, 2, 1, "Sort by name")
+        tb.menu.add(0, 1, 0, "More options").setIcon(R.drawable.ic_more).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         tb.setOnMenuItemClickListener { item: MenuItem ->
-            when (item.itemId) {
-                1 -> entries.reverse()
-                2 -> entries.sortBy { it.name.lowercase() }
-            }
-            adapter.notifyDataSetChanged()
+            AppMenu.show(tb.findViewById(item.itemId) ?: tb, listOf(
+                AppMenu.Item("Reverse order") { entries.reverse(); adapter.notifyDataSetChanged() },
+                AppMenu.Item("Sort by name") { entries.sortBy { it.name.lowercase() }; adapter.notifyDataSetChanged() }
+            ))
             true
         }
         summary = findViewById(R.id.summary)
@@ -88,7 +85,7 @@ class MergeActivity : BaseActivity() {
             override fun onMove(rv: RecyclerView, a: RecyclerView.ViewHolder, b: RecyclerView.ViewHolder): Boolean {
                 val from = a.bindingAdapterPosition; val to = b.bindingAdapterPosition
                 if (from < 0 || to < 0) return false
-                Collections.swap(entries, from, to)
+                entries.add(to, entries.removeAt(from))
                 adapter.notifyItemMoved(from, to)
                 return true
             }

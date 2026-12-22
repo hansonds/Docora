@@ -34,12 +34,14 @@ class DrawSignatureActivity : BaseActivity() {
         val d = resources.displayMetrics.density
         val dots = ArrayList<View>()
         fun refresh() = dots.forEachIndexed { i, v ->
-            (v.background as GradientDrawable).setStroke(if (inks[i] == pad.inkColor) (3 * d).toInt() else 0, Color.rgb(0, 194, 168))
+            val on = inks[i] == pad.inkColor
+            // the thin grey edge keeps the black dot visible in dark mode
+            (v.background as GradientDrawable).setStroke(((if (on) 3f else 1f) * d).toInt(), if (on) Color.rgb(0, 194, 168) else Color.argb(140, 150, 156, 168))
         }
         for (c in inks) {
             val v = View(this)
             v.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) }
-            v.layoutParams = LinearLayout.LayoutParams((34 * d).toInt(), (34 * d).toInt()).apply { marginEnd = (10 * d).toInt(); topMargin = (4 * d).toInt() }
+            v.layoutParams = LinearLayout.LayoutParams((34 * d).toInt(), (34 * d).toInt()).apply { marginEnd = (10 * d).toInt(); topMargin = (4 * d).toInt(); bottomMargin = (4 * d).toInt() }
             v.setOnClickListener { pad.inkColor = c; refresh() }
             box.addView(v); dots.add(v)
         }

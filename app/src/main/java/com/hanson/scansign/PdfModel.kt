@@ -370,17 +370,22 @@ object PdfOpener {
                 false
             }
         }
-        for (page in doc.pages) {
-            val annots = try { page.annotations } catch (e: Throwable) { continue }
-            val draw = annots.filter { !skipAnnot(it) && it.normalAppearanceStream != null }
-            if (draw.isEmpty()) continue
-            try {
-                PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-                    for (a in draw) drawAppearance(cs, a)
-                }
-            } catch (_: Throwable) {}
-        }
+        for (page in doc.pages) bakeAnnotations(doc, page, widgetsToo = false)
         return formOk
+    }
+
+    /** Draws a page's comments, stamps and markings (and form boxes, if [widgetsToo]) into its content. */
+    fun bakeAnnotations(doc: PDDocument, page: com.tom_roush.pdfbox.pdmodel.PDPage, widgetsToo: Boolean) {
+        val annots = try { page.annotations } catch (e: Throwable) { return }
+        val draw = annots.filter {
+            (!skipAnnot(it) || (widgetsToo && it is PDAnnotationWidget && !it.isHidden && !it.isNoView)) && it.normalAppearanceStream != null
+        }
+        if (draw.isEmpty()) return
+        try {
+            PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                for (a in draw) drawAppearance(cs, a)
+            }
+        } catch (_: Throwable) {}
     }
 
     /** Places an annotation's appearance stream into its rectangle (same maths viewers use). */

@@ -130,10 +130,16 @@ class PagePreviewActivity : BaseActivity() {
     private var cropSource: Bitmap? = null
     private var cropTurns = 0
 
+    /** Opened with no pages left to show (nothing to save either). */
+    private var gone = false
+
     private val viewHint = "Swipe for other pages · tap a look to change this page"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android may have closed Docora in the background: bring the pages back first
+        ScanSession.restore(this)
+        if (ScanSession.pages.isEmpty()) { gone = true; finish(); return }
         setContentView(R.layout.activity_page_preview)
         toolbar = findViewById(R.id.toolbar)
         pager = findViewById(R.id.pager)
@@ -185,7 +191,7 @@ class PagePreviewActivity : BaseActivity() {
 
     override fun onPause() {
         super.onPause()
-        ScanSession.save(this)
+        if (!gone) ScanSession.save(this)
     }
 
     private fun goBack() {
@@ -247,6 +253,7 @@ class PagePreviewActivity : BaseActivity() {
             val card = MaterialCardView(this).apply {
                 radius = 10 * d
                 cardElevation = 0f
+                setCardBackgroundColor(android.graphics.Color.rgb(28, 32, 42))
                 isClickable = true
                 setOnClickListener { applyLook(f) }
             }
@@ -275,9 +282,10 @@ class PagePreviewActivity : BaseActivity() {
 
     private fun highlight(f: ScanFilter?) {
         highlighted = f
-        val accent = ContextCompat.getColor(this, Themes.accent(this).primary)
+        val accent = IconTiles.lighten(ContextCompat.getColor(this, Themes.accent(this).primary), 0.35f)
         val outline = ContextCompat.getColor(this, R.color.md_outline)
-        val faded = ContextCompat.getColor(this, R.color.md_on_surface_variant)
+        // this screen is dark in light mode too
+        val faded = android.graphics.Color.rgb(205, 210, 220)
         for ((ff, card) in thumbCards) {
             val on = ff == f
             card.strokeWidth = (if (on) 2.5f else 1f).let { (it * resources.displayMetrics.density).toInt() }

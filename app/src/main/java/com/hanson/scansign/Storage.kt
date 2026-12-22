@@ -96,6 +96,19 @@ object Storage {
     fun uriFor(ctx: Context, file: File): Uri =
         FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
 
+    /**
+     * [file] under the document's own name, for sending: working copies have internal names
+     * ("w_123.pdf") that the receiver should never see. May copy the file: call off the main thread.
+     */
+    fun namedForShare(ctx: Context, file: File, name: String): File {
+        val want = cleanName(name.removeSuffix(".PDF")) + ".pdf"
+        if (file.name == want) return file
+        return try {
+            val dir = File(ctx.cacheDir, "share/${System.nanoTime()}").apply { mkdirs() }
+            file.copyTo(File(dir, want), overwrite = true)
+        } catch (_: Exception) { file }
+    }
+
     fun sharePdf(ctx: Context, file: File) {
         val i = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
@@ -116,19 +129,21 @@ object Storage {
     /** Copies the PDF into Downloads/Docora so it shows up in the Files app. */
     fun exportToDownloads(ctx: Context, file: File): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        var uri: Uri? = null
         return try {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, file.name)
                 put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Docora")
             }
-            val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: return false
-            ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                file.inputStream().use { it.copyTo(out) }
-            }
+            val out = ctx.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("no access")
+            out.use { o -> file.inputStream().use { it.copyTo(o) } }
             true
         } catch (e: Exception) {
+            // don't leave an empty file behind in Downloads
+            uri?.let { try { ctx.contentResolver.delete(it, null, null) } catch (_: Exception) {} }
             false
         }
     }

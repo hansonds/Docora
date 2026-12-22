@@ -102,6 +102,18 @@ object Recents {
         save(ctx, list)
     }
 
+    /** A PDF of Docora's own was renamed: keep it in the list under its new name. */
+    @Synchronized
+    fun renamed(ctx: Context, from: File, to: File) {
+        val list = load(ctx)
+        var hit = false
+        val out = list.map { e ->
+            if (e.path != from.absolutePath) e
+            else { hit = true; Entry(if (e.key == from.absolutePath) to.absolutePath else e.key, to.name, to.absolutePath, e.uri, e.source, e.time) }
+        }
+        if (hit) save(ctx, out)
+    }
+
     @Synchronized
     fun remove(ctx: Context, key: String) {
         val list = load(ctx)

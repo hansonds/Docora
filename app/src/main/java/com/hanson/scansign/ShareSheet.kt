@@ -39,8 +39,12 @@ object ShareSheet {
         lateinit var bar: com.google.android.material.progressindicator.LinearProgressIndicator
     }
 
-    fun show(a: AppCompatActivity, file: File) = sizeSheet(a, file, file.name, "Share PDF", forCompress = false) { f ->
-        Storage.sharePdf(a, f)
+    /** [name] = the document's own name (a working copy's file name means nothing to the receiver). */
+    fun show(a: AppCompatActivity, file: File, name: String = file.name) = sizeSheet(a, file, name, "Share PDF", forCompress = false) { f ->
+        a.lifecycleScope.launch {
+            val named = withContext(Dispatchers.IO) { Storage.namedForShare(a, f, name) }
+            Storage.sharePdf(a, named)
+        }
     }
 
     /**

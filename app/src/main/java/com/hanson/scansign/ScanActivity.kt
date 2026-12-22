@@ -11,7 +11,6 @@ import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
-import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -86,11 +85,13 @@ object ScanSession {
         prefs(c).edit().putString("pages", arr.toString()).putString("filter", filter?.name).apply()
     }
 
-    /** Brings back kept pages after Docora was closed. Returns how many pages had gone missing. */
-    fun restore(c: Context): Int {
-        if (restored || pages.isNotEmpty()) { restored = true; return 0 }
+    /** Kept pages whose pictures had gone when they were brought back (told to the user once). */
+    var missing = 0
+
+    /** Brings back kept pages after Docora was closed (does nothing when they're already here). */
+    fun restore(c: Context) {
+        if (restored || pages.isNotEmpty()) { restored = true; return }
         restored = true
-        var missing = 0
         try {
             val arr = org.json.JSONArray(prefs(c).getString("pages", "[]"))
             for (i in 0 until arr.length()) {
@@ -104,7 +105,6 @@ object ScanSession {
             }
             filter = prefs(c).getString("filter", null)?.let { n -> ScanFilter.values().firstOrNull { it.name == n } }
         } catch (_: Throwable) {}
-        return missing
     }
 
     /** Every file the kept pages use (so cleaning temporary files never removes them). */
@@ -126,6 +126,9 @@ class ScanActivity : BaseActivity() {
         const val START_CAMERA = "camera"
         const val START_GALLERY = "gallery"
         private const val STATE_EDIT_INDEX = "editIndex"
+        private const val STATE_ORIGINAL = "original"
+        private const val STATE_CAMERA = "fromCamera"
+        private const val STATE_QUEUE = "queue"
 
         fun intent(ctx: Context, start: String?) =
             Intent(ctx, ScanActivity::class.java).putExtra(EXTRA_START, start)
@@ -270,10 +273,16 @@ class ScanActivity : BaseActivity() {
             override fun handleOnBackPressed() = confirmLeave()
         })
 
-        val missing = ScanSession.restore(this)
+        ScanSession.restore(this)
+        val missing = ScanSession.missing
+        ScanSession.missing = 0
         if (missing > 0) Ui.note(this, "$missing kept page(s) were removed by the phone's storage cleanup", long = true)
         if (savedInstanceState != null) {
+            // the phone closed Docora while a page was being cropped: carry on where it was
             editIndex = savedInstanceState.getInt(STATE_EDIT_INDEX, -1)
+            currentOriginal = savedInstanceState.getString(STATE_ORIGINAL)?.let { File(it) }
+            fromCamera = savedInstanceState.getBoolean(STATE_CAMERA, false)
+            savedInstanceState.getStringArray(STATE_QUEUE)?.forEach { queue.add(File(it)) }
         } else {
             when (intent.getStringExtra(EXTRA_START)) {
                 START_CAMERA -> openCamera()
@@ -286,6 +295,9 @@ class ScanActivity : BaseActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_EDIT_INDEX, editIndex)
+        outState.putString(STATE_ORIGINAL, currentOriginal?.absolutePath)
+        outState.putBoolean(STATE_CAMERA, fromCamera)
+        outState.putStringArray(STATE_QUEUE, queue.map { it.absolutePath }.toTypedArray())
     }
 
     override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
@@ -545,6 +557,7 @@ class ScanActivity : BaseActivity() {
         val what = if (searchable) "Creating PDF and reading the text…" else "Creating PDF…"
         showBusy(what, if (images.size == 1) "1 page" else "page 1 of ${images.size}")
         lifecycleScope.launch {
+            var problem: String? = null
             val result = withContext(Dispatchers.IO) {
                 try {
                     val out = Storage.uniquePdf(this@ScanActivity, name)
@@ -554,6 +567,7 @@ class ScanActivity : BaseActivity() {
                     val exported = Storage.exportToDownloads(this@ScanActivity, out)
                     Pair(out, exported)
                 } catch (e: Throwable) {
+                    problem = (e as? PdfTools.UnreadablePage)?.message
                     null
                 }
             }
@@ -561,7 +575,7 @@ class ScanActivity : BaseActivity() {
             saveBtn.isEnabled = true
             hideBusy()
             if (result == null) {
-                Ui.note(this@ScanActivity, "Could not create the PDF", long = true)
+                Ui.note(this@ScanActivity, problem ?: "Could not create the PDF", long = true)
                 return@launch
             }
             val (file, exported) = result

@@ -18,7 +18,6 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -164,6 +163,8 @@ class MainActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        // an unfinished scan is offered again even after Docora was closed
+        ScanSession.restore(this)
         reload()
     }
 
@@ -265,61 +266,44 @@ class MainActivity : BaseActivity() {
     }
 
     private fun recentOptions(anchor: View, e: Recents.Entry) {
-        val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 1, 0, "Open")
-        menu.menu.add(0, 2, 1, "Share")
-        menu.menu.add(0, 3, 2, "Print")
-        menu.menu.add(0, 4, 3, "Remove from this list")
-        menu.menu.add(0, 5, 4, "Clear all recently opened")
-        menu.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> openRecent(e)
-                2 -> Ui.share(this, e.file)
-                3 -> Ui.print(this, e.file, e.name)
-                4 -> { Recents.remove(this, e.key); reload() }
-                5 -> MaterialAlertDialogBuilder(this)
+        AppMenu.show(anchor, listOf(
+            AppMenu.Item("Open") { openRecent(e) },
+            AppMenu.Item("Share") { ShareSheet.show(this, e.file, e.name) },
+            AppMenu.Item("Print") { Ui.print(this, e.file, e.name) },
+            AppMenu.Item("Remove from this list") { Recents.remove(this, e.key); reload() },
+            AppMenu.Item("Clear all recently opened") {
+                MaterialAlertDialogBuilder(this)
                     .setTitle("Clear recently opened?")
                     .setMessage("Only this list is cleared. Your saved and edited PDFs are not affected.")
                     .setPositiveButton("Clear") { _, _ -> Recents.clear(this); reload() }
                     .setNegativeButton("Cancel", null)
                     .show()
             }
-            true
-        }
-        menu.show()
+        ))
     }
 
     private fun options(anchor: View, f: File) {
-        val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 1, 0, "Open & edit")
-        menu.menu.add(0, 2, 1, "Share")
-        menu.menu.add(0, 6, 2, "Print")
-        menu.menu.add(0, 3, 2, "Open in another app")
-        menu.menu.add(0, 4, 3, "Rename")
-        menu.menu.add(0, 5, 4, "Delete")
-        menu.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> startActivity(PdfEditorActivity.intent(this, f))
-                2 -> Ui.share(this, f)
-                6 -> Ui.print(this, f)
-                3 -> try {
+        AppMenu.show(anchor, listOf(
+            AppMenu.Item("Open & edit") { startActivity(PdfEditorActivity.intent(this, f)) },
+            AppMenu.Item("Share") { Ui.share(this, f) },
+            AppMenu.Item("Print") { Ui.print(this, f) },
+            AppMenu.Item("Open in another app") {
+                try {
                     Storage.openPdfExternally(this, f)
                 } catch (e: Exception) {
                     Ui.note(this, "No other PDF app installed")
                 }
-                4 -> rename(f)
-                5 -> MaterialAlertDialogBuilder(this)
+            },
+            AppMenu.Item("Rename") { rename(f) },
+            AppMenu.Item("Delete") {
+                MaterialAlertDialogBuilder(this)
                     .setTitle("Delete ${f.name}?")
                     .setMessage("The copy in Downloads (if any) is not affected.")
-                    .setPositiveButton("Delete") { _, _ ->
-                        f.delete(); thumbCache.remove(f.absolutePath); reload()
-                    }
+                    .setPositiveButton("Delete") { _, _ -> f.delete(); reload() }
                     .setNegativeButton("Cancel", null)
                     .show()
             }
-            true
-        }
-        menu.show()
+        ))
     }
 
     private fun rename(f: File) {
@@ -340,8 +324,9 @@ class MainActivity : BaseActivity() {
                 if (target.exists() && target != f) {
                     Ui.note(this, "A file with that name already exists")
                 } else {
-                    f.renameTo(target)
-                    thumbCache.remove(f.absolutePath)
+                    if (target == f) return@setPositiveButton
+                    if (f.renameTo(target)) Recents.renamed(this, f, target)
+                    else Ui.note(this, "Could not rename this file")
                     reload()
                 }
             }
@@ -377,6 +362,9 @@ class MainActivity : BaseActivity() {
 
     private val pageCounts = HashMap<String, Int>()
 
+    /** Changes when the file is saved over, so an old picture or page count is never shown for it. */
+    private fun cacheKey(f: File) = "${f.absolutePath}|${f.lastModified()}|${f.length()}"
+
     inner class PdfAdapter : RecyclerView.Adapter<PdfAdapter.VH>() {
         inner class VH(v: View) : RecyclerView.ViewHolder(v) {
             val thumb: ImageView = v.findViewById(R.id.thumb)
@@ -392,7 +380,7 @@ class MainActivity : BaseActivity() {
 
         private fun meta(row: Row): String {
             val f = row.file
-            val pages = pageCounts[f.absolutePath]
+            val pages = pageCounts[cacheKey(f)]
             val from = row.entry?.source?.let { "  ·  $it" } ?: ""
             return DateFormat.format("dd MMM yyyy, hh:mm a", row.time).toString() + from +
                 "  ·  " + Formatter.formatShortFileSize(this@MainActivity, f.length()) +
@@ -409,7 +397,7 @@ class MainActivity : BaseActivity() {
                 if (e != null) openRecent(e) else startActivity(PdfEditorActivity.intent(this@MainActivity, f))
             }
             holder.more.setOnClickListener { if (e != null) recentOptions(it, e) else options(it, f) }
-            val key = f.absolutePath
+            val key = cacheKey(f)
             holder.thumb.tag = key
             val cached = thumbCache[key]
             if (cached != null) {

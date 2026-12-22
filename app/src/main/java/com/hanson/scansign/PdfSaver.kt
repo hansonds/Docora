@@ -28,6 +28,8 @@ object PdfSaver {
         PDDocument.load(pdf.file, PdfOpener.memory()).use { doc ->
             doc.setAllSecurityToBeRemoved(true)
             applyForm(doc, pdf.fields)
+            val blackedOut = items.filter { it is ShapeItem && it.kind == ShapeKind.REDACT }.map { it.page }.toSortedSet()
+            if (blackedOut.isNotEmpty()) settle(doc, blackedOut)
 
             val images = HashMap<String, PDImageXObject>()
             val fonts = HashMap<String, PDFont>()
@@ -62,45 +64,109 @@ object PdfSaver {
             doc.save(out)
         }
         val redacted = items.filter { it is ShapeItem && it.kind == ShapeKind.REDACT }.map { it.page }.toSortedSet()
-        if (redacted.isNotEmpty()) flattenPages(out, redacted)
+        if (redacted.isNotEmpty()) {
+            try {
+                flattenPages(out, redacted)
+            } catch (e: Throwable) {
+                // never leave a file whose black-out only covers the text
+                out.delete()
+                throw e
+            }
+        }
     }
 
     /**
-     * Real redaction: pages with a black-out are replaced by a picture of the finished page,
-     * so the covered text, pictures and hidden layers no longer exist in the file.
+     * Before a page is blacked out: its form boxes, comments and stamps become plain page content
+     * (so they're in the final picture, under the black), and their values leave the form's data.
+     */
+    private fun settle(doc: PDDocument, pages: Set<Int>) {
+        val targets = pages.filter { it in 0 until doc.numberOfPages }.map { doc.getPage(it) }
+        val here = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<com.tom_roush.pdfbox.cos.COSDictionary, Boolean>())
+        for (p in targets) try { p.annotations.forEach { here.add(it.cosObject) } } catch (_: Throwable) {}
+        val form = doc.documentCatalog.acroForm
+        if (form != null && here.isNotEmpty()) {
+            fun onPages() = form.fieldTree.filter { f -> try { f.widgets.any { it.cosObject in here } } catch (_: Throwable) { false } }
+            try { onPages().let { if (it.isNotEmpty()) form.flatten(it, false) } } catch (_: Throwable) {}
+            // anything that couldn't be turned into page content that way: draw it, then forget its value
+            val left = try { onPages() } catch (_: Throwable) { emptyList() }
+            if (left.isNotEmpty()) {
+                for (f in left) {
+                    var d: com.tom_roush.pdfbox.cos.COSDictionary? = f.cosObject
+                    var depth = 0
+                    val keys = listOf("V", "DV", "RV").map { com.tom_roush.pdfbox.cos.COSName.getPDFName(it) }
+                    while (d != null && depth++ < 8) {
+                        for (k in keys) d.removeItem(k)
+                        d = d.getDictionaryObject(com.tom_roush.pdfbox.cos.COSName.PARENT) as? com.tom_roush.pdfbox.cos.COSDictionary
+                    }
+                }
+                form.cosObject.removeItem(com.tom_roush.pdfbox.cos.COSName.getPDFName("XFA"))
+            }
+        }
+        for (p in targets) PdfOpener.bakeAnnotations(doc, p, widgetsToo = true)
+        // the look of leftover form boxes holds their text too
+        val ap = com.tom_roush.pdfbox.cos.COSName.getPDFName("AP")
+        for (w in here) if (w.getNameAsString(com.tom_roush.pdfbox.cos.COSName.SUBTYPE) == "Widget") w.removeItem(ap)
+    }
+
+    /**
+     * Real redaction: a page with a black-out becomes a picture of the finished page. The page itself
+     * is emptied and rewritten in place, because bookmarks, links and other parts of the PDF may
+     * still point to it: its covered text, pictures and hidden layers no longer exist in the file.
      */
     private fun flattenPages(file: File, pages: Set<Int>) {
         val tmp = File(file.parentFile, file.name + ".redacting")
-        val fd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
-        val renderer = android.graphics.pdf.PdfRenderer(fd)
         try {
-            PDDocument.load(file, PdfOpener.memory()).use { doc ->
-                val originals = pages.filter { it in 0 until doc.numberOfPages }.associateWith { doc.getPage(it) }
-                for ((index, old) in originals) {
-                    val box = old.cropBox
-                    val rot = ((old.rotation % 360) + 360) % 360
-                    val w = if (rot == 90 || rot == 270) box.height else box.width
-                    val h = if (rot == 90 || rot == 270) box.width else box.height
-                    val page = renderer.openPage(index)
-                    val scale = (2.4f).coerceAtMost(3000f / kotlin.math.max(w, h))
-                    val bmp = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                    bmp.eraseColor(Color.WHITE)
-                    page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                    page.close()
-                    val img = JPEGFactory.createFromImage(doc, bmp, 0.9f)
-                    bmp.recycle()
-                    val flat = com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(w, h))
-                    PDPageContentStream(doc, flat).use { it.drawImage(img, 0f, 0f, w, h) }
-                    doc.pages.insertBefore(flat, old)
-                    doc.removePage(old)
+            val fd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            var renderer: android.graphics.pdf.PdfRenderer? = null
+            try {
+                val r = android.graphics.pdf.PdfRenderer(fd)
+                renderer = r
+                PDDocument.load(file, PdfOpener.memory()).use { doc ->
+                    for (index in pages.filter { it in 0 until doc.numberOfPages }) {
+                        val pg = doc.getPage(index)
+                        val box = pg.cropBox
+                        val rot = ((pg.rotation % 360) + 360) % 360
+                        val w = if (rot == 90 || rot == 270) box.height else box.width
+                        val h = if (rot == 90 || rot == 270) box.width else box.height
+                        val scale = (2.4f).coerceAtMost(3000f / kotlin.math.max(w, h))
+                        val bmp = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(Color.WHITE)
+                        val page = r.openPage(index)
+                        try {
+                            page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                        } finally {
+                            page.close()
+                        }
+                        val img = JPEGFactory.createFromImage(doc, bmp, 0.9f)
+                        bmp.recycle()
+                        // empty the page (content, resources, notes, thumbnail, private data …), keep its place
+                        val d = pg.cosObject
+                        for (k in d.keySet().toList()) {
+                            if (k != com.tom_roush.pdfbox.cos.COSName.TYPE && k != com.tom_roush.pdfbox.cos.COSName.PARENT) d.removeItem(k)
+                        }
+                        val clean = com.tom_roush.pdfbox.pdmodel.PDPage(d)
+                        val rect = com.tom_roush.pdfbox.pdmodel.common.PDRectangle(w, h)
+                        clean.mediaBox = rect
+                        clean.cropBox = rect
+                        clean.rotation = 0
+                        clean.resources = com.tom_roush.pdfbox.pdmodel.PDResources()
+                        PDPageContentStream(doc, clean, PDPageContentStream.AppendMode.OVERWRITE, false).use { it.drawImage(img, 0f, 0f, w, h) }
+                    }
+                    // the reading structure can repeat the words of every page
+                    val cat = doc.documentCatalog.cosObject
+                    cat.removeItem(com.tom_roush.pdfbox.cos.COSName.getPDFName("StructTreeRoot"))
+                    cat.removeItem(com.tom_roush.pdfbox.cos.COSName.getPDFName("MarkInfo"))
+                    doc.save(tmp)
                 }
-                doc.save(tmp)
+            } finally {
+                try { renderer?.close() } catch (_: Throwable) {}
+                try { fd.close() } catch (_: Throwable) {}
             }
+            if (!tmp.exists() || tmp.length() == 0L) throw java.io.IOException("Black-out failed")
+            if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
         } finally {
-            try { renderer.close() } catch (_: Throwable) {}
-            try { fd.close() } catch (_: Throwable) {}
+            tmp.delete()
         }
-        if (tmp.exists() && tmp.length() > 0) { file.delete(); tmp.renameTo(file) }
     }
 
     private fun applyForm(doc: PDDocument, fields: List<FormField>) {

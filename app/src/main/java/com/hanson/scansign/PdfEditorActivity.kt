@@ -205,6 +205,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         }
         setupToolbarMenu()
         setupTools()
+        applyBarInk()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = when {
@@ -2162,28 +2163,44 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         findViewById<View>(R.id.btnTopMore)?.setOnClickListener { showMoreMenu(it) }
     }
 
-    /** The ⋮ menu: the remaining actions, on a light card that's easy to read. */
-    private fun showMoreMenu(anchor: View) {
-        val ctx = android.view.ContextThemeWrapper(this, R.style.ThemeOverlay_App_FrostPopup)
-        // AppCompat's popup follows our light card style (the plain Android one stayed black)
-        val pop = androidx.appcompat.widget.PopupMenu(ctx, anchor, android.view.Gravity.END)
-        val ink = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
-        val src = toolbar.menu
-        for (i in 0 until src.size()) {
-            val mi = src.getItem(i)
-            if (mi.itemId == 12 || mi.itemId == 5 || mi.itemId == 3 || !mi.isVisible) continue
-            // dark text set on the title itself, so it stays readable whatever the theme
-            val title = android.text.SpannableString(mi.title ?: "").apply {
-                setSpan(android.text.style.ForegroundColorSpan(ink), 0, length, 0)
-            }
-            pop.menu.add(0, mi.itemId, i, title).apply {
-                isCheckable = mi.isCheckable
-                isChecked = mi.isChecked
-                isEnabled = mi.isEnabled
+    private val dayInk = java.util.WeakHashMap<View, Pair<android.content.res.ColorStateList?, android.content.res.ColorStateList?>>()
+
+    /**
+     * The glass bars show the page behind them. In night reading that page is black, so the text
+     * and icons lying directly on the glass turn light; buttons with their own tile keep dark ink.
+     */
+    private fun applyBarInk() {
+        val night = doc.nightMode
+        val light = android.content.res.ColorStateList.valueOf(Color.rgb(240, 242, 247))
+        val soft = android.content.res.ColorStateList.valueOf(Color.rgb(190, 196, 208))
+        fun walk(v: View) {
+            if (v.background is GlassTileDrawable || v is com.google.android.material.button.MaterialButton || v is Chip) return
+            if (v.id == R.id.typeDone || v.id == R.id.toolbar || v.id == R.id.toolColors) return
+            when (v) {
+                is TextView -> {
+                    if (v.currentTextColor == Color.WHITE && !dayInk.containsKey(v)) return   // the BETA badge
+                    val day = dayInk.getOrPut(v) { v.textColors to v.hintTextColors }
+                    v.setTextColor(if (night) light else day.first)
+                    if (day.second != null) v.setHintTextColor(if (night) soft else day.second)
+                }
+                is android.widget.ImageView -> {
+                    val day = dayInk.getOrPut(v) { v.imageTintList to null }
+                    v.imageTintList = if (night) light else day.first
+                }
+                is android.view.ViewGroup -> for (i in 0 until v.childCount) walk(v.getChildAt(i))
             }
         }
-        pop.setOnMenuItemClickListener { item -> src.performIdentifierAction(item.itemId, 0); true }
-        pop.show()
+        for (id in intArrayOf(R.id.topBar, R.id.findBar, R.id.dock, R.id.pagePill, R.id.undoBox)) findViewById<View>(id)?.let { walk(it) }
+    }
+
+    /** The ⋮ menu: the actions that don't have a button of their own. */
+    private fun showMoreMenu(anchor: View) {
+        val src = toolbar.menu
+        val shown = (0 until src.size()).map { src.getItem(it) }
+            .filter { it.itemId != 12 && it.itemId != 5 && it.itemId != 3 && it.isVisible && it.isEnabled }
+        AppMenu.show(anchor, shown.map { mi ->
+            AppMenu.Item(mi.title ?: "", if (mi.isCheckable) mi.isChecked else null) { src.performIdentifierAction(mi.itemId, 0) }
+        })
     }
 
     private fun setupToolbarMenu() {
@@ -2216,6 +2233,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
                     item.isChecked = !item.isChecked
                     getSharedPreferences("view", MODE_PRIVATE).edit().putBoolean("night", item.isChecked).apply()
                     doc.nightMode = item.isChecked
+                    applyBarInk()
                 }
                 6 -> openToolsHub()
                 13 -> translatePage()
@@ -2232,9 +2250,9 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
                 .setTitle("Share with your changes?")
                 .setMessage("Your edits are saved first, then shared.")
                 .setPositiveButton("Save & share") { _, _ -> quickSave(thenShare = true) }
-                .setNegativeButton("Share original") { _, _ -> Ui.share(this, source) }
+                .setNegativeButton("Share original") { _, _ -> ShareSheet.show(this, source, displayName) }
                 .show()
-        } else Ui.share(this, source)
+        } else ShareSheet.show(this, source, displayName)
     }
 
     private fun printCurrent() {
@@ -2258,7 +2276,6 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
 
     private fun toolButton(parent: LinearLayout, label: String, icon: Int, tool: ActiveTool? = null, beta: Boolean = false, onClick: () -> Unit) {
         val b = LayoutInflater.from(this).inflate(R.layout.view_dock_tool, parent, false)
-        if (beta) b.findViewById<View>(R.id.toolBadge).visibility = View.VISIBLE
         val ink = androidx.core.content.ContextCompat.getColor(this, R.color.frost_ink)
         val dd = resources.displayMetrics.density
         // icon and label together on one solid 3D tile, so both stay readable over any page
@@ -2279,6 +2296,16 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             textSize = 8.6f
             setShadowLayer(0f, 0f, 0f, 0)
             (layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin = (1 * dd).toInt()
+        }
+        if (beta) b.findViewById<TextView>(R.id.toolBadge).apply {
+            // small, in the tile's top corner, clear of the icon
+            visibility = View.VISIBLE
+            textSize = 5.5f
+            includeFontPadding = false
+            setPadding((2.5f * dd).toInt(), (0.5f * dd).toInt(), (2.5f * dd).toInt(), (0.5f * dd).toInt())
+            translationX = 8 * dd
+            translationY = -4 * dd
+            (b as android.view.ViewGroup).apply { clipChildren = false; clipToPadding = false }
         }
         b.contentDescription = label
         b.setOnClickListener {
@@ -2457,7 +2484,9 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         val size = (32 * d).toInt()
         val views = ArrayList<View>()
         fun refresh() = views.forEachIndexed { i, v ->
-            (v.background as GradientDrawable).setStroke(if (palette[i] == toolColor) (3 * d).toInt() else 0, Color.rgb(0, 194, 168))
+            val on = palette[i] == toolColor
+            // the thin grey edge keeps a black or white dot visible on any background
+            (v.background as GradientDrawable).setStroke(((if (on) 3f else 1f) * d).toInt(), if (on) Color.rgb(0, 194, 168) else Color.argb(140, 150, 156, 168))
         }
         for (c in palette) {
             val v = View(this)
@@ -2495,8 +2524,9 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     }
 
     private fun openPages() {
+        // long documents open for reading first: their editing data is read now if needed
+        if (!requireEditable { openPages() }) return
         val p = pdf ?: return
-        if (!p.editable) { Ui.note(this, "This PDF can't be edited"); return }
         if (dirty) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Save your changes first")
@@ -2783,8 +2813,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
      */
     private fun compressCurrent() {
         commitEdit()
+        if (!requireEditable { compressCurrent() }) return
         val p = pdf ?: return
-        if (!p.editable) { Ui.note(this, "This PDF can't be edited"); return }
         doc.select(null)
         setLoading(true, if (dirty) "Applying your edits…" else "Preparing…")
         val snapshot = items.map { it.copy() }
@@ -2837,7 +2867,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         if (!dirty) {
             when {
                 thenOrganize -> pdf?.let { organize.launch(OrganizeActivity.intent(this, it.file, displayName)) }
-                thenShare -> Ui.share(this, source)
+                thenShare -> ShareSheet.show(this, source, displayName)
                 thenFinish -> { if (thenTools) { startActivity(Intent(this, ToolsActivity::class.java)); reopening = true }; finish() }
                 else -> Ui.note(this, "No changes to save")
             }
@@ -2964,9 +2994,14 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
                     }
                     val exported = export && Storage.exportToDownloads(this@PdfEditorActivity, target)
                     val copied = copyTo?.let { uri ->
-                        contentResolver.openOutputStream(uri, "wt")?.use { out -> target.inputStream().use { it.copyTo(out) } } != null
+                        try {
+                            contentResolver.openOutputStream(uri, "wt")?.use { out -> target.inputStream().use { it.copyTo(out) } } != null
+                        } catch (_: Throwable) { false }
                     } ?: false
-                    Triple(target, exported, copied)
+                    // the other place refused the file: keep the finished PDF safely among Docora's own files
+                    val kept = if (copyTo == null || copied || target.parentFile == Storage.pdfDir(this@PdfEditorActivity)) target
+                        else Storage.uniquePdf(this@PdfEditorActivity, baseName()).also { target.copyTo(it, overwrite = true) }
+                    Triple(kept, exported, copied)
                 } catch (e: Throwable) {
                     null
                 }
@@ -2978,11 +3013,15 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             }
             val (file, exported, copied) = result
             if (copyTo != null && !copied) {
+                // stay here (even if closing was asked for), so nothing seems lost
+                organizeAfterSave = false; shareAfterSave = false; finishAfterSave = false; toolsAfterSave = false
+                reloadFrom(file)
                 MaterialAlertDialogBuilder(this@PdfEditorActivity)
-                    .setTitle("Couldn't write to the original file")
-                    .setMessage("Your changes are kept in the app as ${file.name}. Use Save → Save as new copy to put it somewhere else.")
+                    .setTitle(if (overwrite) "Couldn't write to the original file" else "Couldn't write to that folder")
+                    .setMessage("Your changes are safe: they're saved in Docora as ${file.name} (Home › Edited). Use Share, or Save as new copy, to put it somewhere else.")
                     .setPositiveButton("OK", null)
                     .show()
+                return@launch
             }
             if (finishAfterSave) {
                 Ui.note(this@PdfEditorActivity, "Saved")
@@ -2997,8 +3036,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             }
             reloadFrom(file)
             when {
-                organizeAfterSave -> { organizeAfterSave = false; organize.launch(OrganizeActivity.intent(this@PdfEditorActivity, file, file.name)) }
-                shareAfterSave -> { shareAfterSave = false; Ui.share(this@PdfEditorActivity, file) }
+                organizeAfterSave -> { organizeAfterSave = false; organize.launch(OrganizeActivity.intent(this@PdfEditorActivity, file, displayName)) }
+                shareAfterSave -> { shareAfterSave = false; ShareSheet.show(this@PdfEditorActivity, file, displayName) }
                 showDialog -> MaterialAlertDialogBuilder(this@PdfEditorActivity)
                     .setTitle("Saved")
                     .setMessage(file.name +
@@ -3031,7 +3070,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         renderer?.close()
         renderer = null
         source = file
-        displayName = file.name
+        // a PDF from another app is worked on as an internal copy: keep showing its real name
+        if (inLibrary()) displayName = file.name
         docTitle.text = displayName
         restorePage = page
         open(null)

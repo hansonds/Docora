@@ -78,6 +78,9 @@ object PdfTools {
     // ---------------- scans -> PDF ----------------
 
     /** Builds a PDF from page images; optional ID-card layout and invisible OCR text (searchable PDF). */
+    /** A scanned page's picture is gone or damaged: the user is told, instead of a PDF with a page missing. */
+    class UnreadablePage(val page: Int) : java.io.IOException("Page $page can't be read. Delete it from the scan or scan it again, then save.")
+
     fun imagesToPdf(
         ctx: Context, images: List<File>, out: File, size: PageSize, quality: Quality, margin: Boolean,
         layout: Layout = Layout.NORMAL, searchable: Boolean = false, progress: Progress? = null
@@ -93,7 +96,7 @@ object PdfTools {
                     val slotW = PDRectangle.A4.width - 2 * 72f
                     for (slot in 0..1) {
                         if (i >= images.size) break
-                        val bmp = ImageUtils.load(images[i], quality.maxSide) ?: run { i++; null } ?: continue
+                        val bmp = ImageUtils.load(images[i], quality.maxSide) ?: throw UnreadablePage(i + 1)
                         val s = min(slotW / bmp.width, slotH / bmp.height)
                         val dw = bmp.width * s; val dh = bmp.height * s
                         val x = (PDRectangle.A4.width - dw) / 2
@@ -107,7 +110,7 @@ object PdfTools {
                 }
             } else {
                 images.forEachIndexed { idx, imgFile ->
-                    val bmp = ImageUtils.load(imgFile, quality.maxSide) ?: return@forEachIndexed
+                    val bmp = ImageUtils.load(imgFile, quality.maxSide) ?: throw UnreadablePage(idx + 1)
                     val iw = bmp.width.toFloat(); val ih = bmp.height.toFloat()
                     val landscape = iw > ih
                     val pageRect = when (size) {
@@ -239,11 +242,13 @@ object PdfTools {
      */
     fun parseRanges(text: String, n: Int): List<IntRange>? {
         val out = ArrayList<IntRange>()
-        for (part in text.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }) {
+        // "1 - 3" and "1–3" mean the same as "1-3"
+        val tidy = text.replace(Regex("\\s*[-\u2013\u2014]\\s*"), "-")
+        for (part in tidy.split(',', ';', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }) {
             val m = Regex("^(\\d*)\\s*-\\s*(\\d*)$").find(part)
             val r = if (m != null) {
-                val a = m.groupValues[1].ifEmpty { "1" }.toInt()
-                val b = m.groupValues[2].ifEmpty { n.toString() }.toInt()
+                val a = m.groupValues[1].ifEmpty { "1" }.toIntOrNull() ?: return null
+                val b = m.groupValues[2].ifEmpty { n.toString() }.toIntOrNull() ?: return null
                 a..b
             } else {
                 val v = part.toIntOrNull() ?: return null
