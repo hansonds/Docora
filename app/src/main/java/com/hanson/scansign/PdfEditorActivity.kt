@@ -1023,6 +1023,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     }
 
     private fun showTyping(item: ReplacedText) {
+        doc.limitZoom(8f, doc.fracToScreen(item.page, item.cover))
         typing = item
         doc.select(null)
         doc.pickFocus = null
@@ -1496,7 +1497,9 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         PageTranslate.show(this, displayName, p.geoms.size, doc.currentPage(),
             load = { page ->
                 val g = p.geoms[page]
-                val w = if (g.dispW >= g.dispH) 2000 else 1500
+                // sharper pictures for zooming in, on phones with enough memory
+                val roomy = Runtime.getRuntime().maxMemory() >= 384L * 1024 * 1024
+                val w = if (g.dispW >= g.dispH) (if (roomy) 2900 else 2000) else (if (roomy) 2200 else 1500)
                 pageBitmap(page, w)?.let { bmp -> PageTranslate.Source(bmp, layoutFor(page), g.dispW, g.dispH) }
             },
             pageText = { page -> readPageText(page) },

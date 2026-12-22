@@ -321,9 +321,11 @@ class PdfDocView @JvmOverloads constructor(
     var zoom = 1f
         private set
     private var scrollXf = 0f
-    private var scrollYf = 0f
+    /** Double: a long book zoomed far in is tens of millions of pixels tall, too much for Float. */
+    private var scrollYf = 0.0
     private val minZoom = 1f
-    private val maxZoom = 6f
+    /** 30 times the page width: far enough for the smallest print. Tiles keep it sharp all the way. */
+    private val maxZoom = 30f
     private var currentPage = -1
 
     // ---- rendering ----
@@ -339,7 +341,7 @@ class PdfDocView @JvmOverloads constructor(
     // cache and drawn over the (softer) whole-page picture. Tiles around the screen are rendered
     // ahead, so scrolling while zoomed stays sharp.
     private val tilePx = 512
-    private val levels = floatArrayOf(1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 3.5f, 4f, 5f, 6f)
+    private val levels = floatArrayOf(1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 3.5f, 4f, 5f, 6f, 8f, 10.5f, 14f, 18f, 23f, 30f)   // at most 16 (see tileKey)
     private val tileCache = object : LruCache<Long, Bitmap>((maxBytes * 3 / 4).coerceAtLeast(32 * 1024 * 1024)) {
         override fun sizeOf(key: Long, value: Bitmap) = value.byteCount
     }
@@ -359,12 +361,12 @@ class PdfDocView @JvmOverloads constructor(
     private fun tileKey(page: Int, lvl: Int, tx: Int, ty: Int): Long =
         (page.toLong() shl 32) or (lvl.toLong() shl 28) or (tx.toLong() shl 14) or ty.toLong()
 
-    /** Where a tile sits on the page, in document units (screen px at zoom 1). */
-    private fun tileDocRect(page: Int, lvl: Int, tx: Int, ty: Int): RectF {
+    /** Where a tile sits, measured from its page's corner, in document units (screen px at zoom 1). */
+    private fun tileRect(page: Int, lvl: Int, tx: Int, ty: Int): RectF {
         val l = levels[lvl]
-        val left = hMargin + tx * tilePx / l
-        val top = pageTop[page] + ty * tilePx / l
-        return RectF(left, top, min(left + tilePx / l, hMargin + contentW), min(top + tilePx / l, pageTop[page] + pageH[page]))
+        val left = tx * tilePx / l
+        val top = ty * tilePx / l
+        return RectF(left, top, min(left + tilePx / l, contentW), min(top + tilePx / l, pageH[page]))
     }
 
     private fun clearTiles() {
@@ -538,7 +540,7 @@ class PdfDocView @JvmOverloads constructor(
         if (geoms.isEmpty()) return
         val i = index.coerceIn(0, geoms.size - 1)
         scroller.forceFinished(true)
-        scrollTo(scrollXf, (pageTop[i] - topPad) * zoom - insetTop)
+        scrollTo(scrollXf, (pageTop[i] - topPad).toDouble() * zoom - insetTop)
     }
 
     /**
@@ -560,6 +562,13 @@ class PdfDocView @JvmOverloads constructor(
 
     fun zoomIn() = animateZoom(min(maxZoom, zoom * 1.6f), width / 2f, height / 2f)
     fun zoomOut() = animateZoom(max(minZoom, zoom / 1.6f), width / 2f, height / 2f)
+
+    /** Zooms out to [z] around [r] if it's further in (typing on the page needs a sensible text size). */
+    fun limitZoom(z: Float, r: RectF?) {
+        if (zoom <= z) return
+        zoomAnimator?.cancel()
+        zoomAround(z, r?.centerX()?.coerceIn(0f, width.toFloat()) ?: (width / 2f), r?.centerY()?.coerceIn(0f, height.toFloat()) ?: (height / 2f))
+    }
 
     fun select(item: EditItem?) {
         selected = item
@@ -646,17 +655,17 @@ class PdfDocView @JvmOverloads constructor(
     }
 
     private fun maxScrollX() = max(0f, width * zoom - width)
-    private fun maxScrollY() = max(0f, totalH * zoom - height)
+    private fun maxScrollY(): Double = max(0.0, totalH.toDouble() * zoom - height)
 
     private fun clampScroll() {
         scrollXf = scrollXf.coerceIn(0f, maxScrollX())
         val content = totalH * zoom
         // everything fits (e.g. a single page): centre it vertically instead of sticking to the top
-        scrollYf = if (content < height && geoms.isNotEmpty()) -(height - content) / 2f
-        else scrollYf.coerceIn(0f, maxScrollY())
+        scrollYf = if (content < height && geoms.isNotEmpty()) -(height - content) / 2.0
+        else scrollYf.coerceIn(0.0, maxScrollY())
     }
 
-    private fun scrollTo(x: Float, y: Float) {
+    private fun scrollTo(x: Float, y: Double) {
         scrollXf = x
         scrollYf = y
         clampScroll()
@@ -700,7 +709,7 @@ class PdfDocView @JvmOverloads constructor(
     override fun computeScroll() {
         if (scroller.computeScrollOffset()) {
             scrollXf = scroller.currX.toFloat()
-            scrollYf = scroller.currY.toFloat()
+            scrollYf = scroller.currY.toDouble()
             clampScroll()
             onViewportChanged()
             postInvalidateOnAnimation()
@@ -709,7 +718,7 @@ class PdfDocView @JvmOverloads constructor(
 
     private fun pageScreenRect(i: Int): RectF {
         val left = hMargin * zoom - scrollXf
-        val top = pageTop[i] * zoom - scrollYf
+        val top = (pageTop[i].toDouble() * zoom - scrollYf).toFloat()
         return RectF(left, top, left + contentW * zoom, top + pageH[i] * zoom)
     }
 
@@ -728,7 +737,7 @@ class PdfDocView @JvmOverloads constructor(
 
     private fun visibleRange(): IntRange {
         if (geoms.isEmpty() || pageTop.isEmpty()) return IntRange.EMPTY
-        val first = pageAtDocY(scrollYf / zoom)
+        val first = pageAtDocY((scrollYf / zoom).toFloat())
         var last = first
         val bottomDoc = (scrollYf + height) / zoom
         while (last + 1 < geoms.size && pageTop[last + 1] <= bottomDoc) last++
@@ -861,7 +870,7 @@ class PdfDocView @JvmOverloads constructor(
         drawScrollbar(canvas)
 
         if (snapshotting) return
-        val center = pageAtDocY((scrollYf + height / 2f) / zoom)
+        val center = pageAtDocY(((scrollYf + height / 2f) / zoom).toFloat())
         if (center != currentPage) {
             currentPage = center
             listener?.onPageChanged(center)
@@ -910,11 +919,13 @@ class PdfDocView @JvmOverloads constructor(
         // nearby steps that may still be cached (e.g. just after zooming), drawn under the right one
         val order = (levels.indices).sortedBy { k -> if (k == want) 100 else -abs(k - want) }
         for (lvl in order) {
+            // much finer steps would mean thousands of tiny tiles: not worth looking up
+            if (levels[lvl] > zoom * 4f) continue
             val s = tileSpan(page, lvl, view) ?: return
             for (ty in s[1]..s[3]) for (tx in s[0]..s[2]) {
                 val b = tileCache.get(tileKey(page, lvl, tx, ty)) ?: continue
-                val d = tileDocRect(page, lvl, tx, ty)
-                val dst = RectF(d.left * zoom - scrollXf, d.top * zoom - scrollYf, d.right * zoom - scrollXf, d.bottom * zoom - scrollYf)
+                val d = tileRect(page, lvl, tx, ty)
+                val dst = RectF(pr.left + d.left * zoom, pr.top + d.top * zoom, pr.left + d.right * zoom, pr.top + d.bottom * zoom)
                 val src = Rect(0, 0, ((d.width()) * levels[lvl]).roundToInt().coerceIn(1, b.width), ((d.height()) * levels[lvl]).roundToInt().coerceIn(1, b.height))
                 canvas.drawBitmap(b, src, dst, bmpPaint)
             }
@@ -936,11 +947,12 @@ class PdfDocView @JvmOverloads constructor(
         val need = ArrayList<Triple<Long, Float, IntArray>>()
         for (i in visibleRangeFor(view)) {
             val s = tileSpan(i, lvl, view) ?: continue
+            val pr = pageScreenRect(i)
             for (ty in s[1]..s[3]) for (tx in s[0]..s[2]) {
                 val key = tileKey(i, lvl, tx, ty)
-                val d = tileDocRect(i, lvl, tx, ty)
-                val dx = d.centerX() * zoom - scrollXf - cx
-                val dy = d.centerY() * zoom - scrollYf - cy
+                val d = tileRect(i, lvl, tx, ty)
+                val dx = pr.left + d.centerX() * zoom - cx
+                val dy = pr.top + d.centerY() * zoom - cy
                 need.add(Triple(key, dx * dx + dy * dy, intArrayOf(i, tx, ty)))
             }
         }
@@ -952,7 +964,7 @@ class PdfDocView @JvmOverloads constructor(
             if (tileCache.get(key) != null || !tilePending.add(key)) continue
             val page = p[0]; val tx = p[1]; val ty = p[2]
             val scale = contentW * scale0 / geoms[page].dispW    // bitmap px per PDF point
-            val d = tileDocRect(page, lvl, tx, ty)
+            val d = tileRect(page, lvl, tx, ty)
             val w = (d.width() * scale0).roundToInt().coerceAtLeast(1)
             val h = (d.height() * scale0).roundToInt().coerceAtLeast(1)
             r.renderRegion(page, scale, tx * tilePx, ty * tilePx, w, h, stillWanted = { gen == tileGen && key in tileWanted }) { bmp ->
@@ -968,7 +980,7 @@ class PdfDocView @JvmOverloads constructor(
     /** Pages touching [view] (screen px, may reach beyond the screen). */
     private fun visibleRangeFor(view: RectF): IntRange {
         if (geoms.isEmpty() || pageTop.isEmpty()) return IntRange.EMPTY
-        val first = pageAtDocY(((scrollYf + view.top) / zoom).coerceAtLeast(0f))
+        val first = pageAtDocY(((scrollYf + view.top) / zoom).coerceAtLeast(0.0).toFloat())
         var last = first
         val bottomDoc = (scrollYf + view.bottom) / zoom
         while (last + 1 < geoms.size && pageTop[last + 1] <= bottomDoc) last++
@@ -1202,7 +1214,7 @@ class PdfDocView @JvmOverloads constructor(
     private fun thumbTop(): Float {
         val track = height - thumbH - 2 * topPad - insetTop - insetBottom
         val m = maxScrollY()
-        return topPad + insetTop + if (m > 0) scrollYf / m * track else 0f
+        return topPad + insetTop + if (m > 0) (scrollYf / m * track).toFloat() else 0f
     }
 
     private fun drawScrollbar(canvas: Canvas) {
@@ -1475,7 +1487,7 @@ class PdfDocView @JvmOverloads constructor(
     /** Zooms in (if needed) so a field shown at [r] becomes at least [minHeightPx] tall. */
     fun zoomToFit(r: RectF, minHeightPx: Float) {
         if (r.height() >= minHeightPx) return
-        val target = (zoom * minHeightPx / max(1f, r.height())).coerceAtMost(maxZoom)
+        val target = (zoom * minHeightPx / max(1f, r.height())).coerceAtMost(6f).coerceAtLeast(min(zoom, 6f))
         zoomAround(target, r.centerX(), r.centerY())
     }
 

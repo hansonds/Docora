@@ -151,7 +151,8 @@ object PageTranslate {
         }
         val lm = androidx.recyclerview.widget.LinearLayoutManager(a)
         list.layoutManager = lm
-        stage.addView(list, FrameLayout.LayoutParams(-1, -1))
+        val zoomBox = ZoomList(a, list)
+        stage.addView(zoomBox, FrameLayout.LayoutParams(-1, -1))
         val badge = TextView(a).apply {
             textSize = 12f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
@@ -160,7 +161,7 @@ object PageTranslate {
         }
         stage.addView(badge, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(12f) })
         val hint = TextView(a).apply {
-            text = "Hold a page to see the original · tap to zoom"; textSize = 11.5f; setTextColor(Color.WHITE)
+            text = "Pinch to zoom · hold to see the original"; textSize = 11.5f; setTextColor(Color.WHITE)
             setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
             background = round(a, Color.argb(140, 0, 0, 0), 50f)
             visibility = View.GONE
@@ -240,7 +241,7 @@ object PageTranslate {
         val liveDir = File(a.cacheDir, "translated/live").apply { deleteRecursively(); mkdirs() }
         var gen = 0
         val views = object : android.util.LruCache<String, Bitmap>(
-            min(48L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 8).toInt()
+            min(96L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 5).toInt()
         ) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
 
         fun posOf(page: Int) = pages.indexOf(page)
@@ -284,6 +285,8 @@ object PageTranslate {
             while (maxW > 0 && o.outWidth / (s * 2) >= maxW) s *= 2
             android.graphics.BitmapFactory.decodeFile(f.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = s })
         } catch (_: Throwable) { null }
+
+        fun picKey(f: File, fine: Boolean) = f.absolutePath + if (fine) "#full" else ""
 
         var retryDownloads: (() -> Unit)? = null
 
@@ -360,13 +363,18 @@ object PageTranslate {
                 } else holder.noteBox.visibility = View.GONE
                 val f = if (showOriginal || d.tFile == null) d.oFile else d.tFile
                 if (f == null) { holder.pic.setImageDrawable(null); return }
-                val key = f.absolutePath
+                // zoomed in: the full-size picture, so the words stay sharp
+                val fine = zoomBox.fine
+                val key = picKey(f, fine)
+                if (holder.pic.tag == key && holder.pic.drawable != null) return
                 holder.pic.tag = key
                 val hit = views.get(key)
                 if (hit != null) { holder.pic.setImageBitmap(hit); return }
-                holder.pic.setImageDrawable(null)
+                // until it's ready, show the other size if that's here
+                val soft = views.get(picKey(f, !fine))
+                if (soft != null) holder.pic.setImageBitmap(soft) else holder.pic.setImageDrawable(null)
                 a.lifecycleScope.launch {
-                    val b = withContext(Dispatchers.IO) { decode(f, w) } ?: return@launch
+                    val b = withContext(Dispatchers.IO) { decode(f, if (fine) 0 else w) } ?: return@launch
                     views.put(key, b)
                     if (holder.pic.tag == key) holder.pic.setImageBitmap(b)
                 }
@@ -510,7 +518,7 @@ object PageTranslate {
             if (f < 0) return
             var best = f
             if (l > f) {
-                val mid = list.height / 2
+                val mid = zoomBox.centerInList()   // the middle of what is on screen, also when zoomed in
                 for (p in f..l) {
                     val v = lm.findViewByPosition(p) ?: continue
                     if (v.top <= mid && v.bottom >= mid) { best = p; break }
@@ -624,39 +632,57 @@ object PageTranslate {
             }
         }
 
-        // tap a page to zoom; hold it to see the original
+        // tap a page to open it alone; hold it to see the original (also while zoomed in here)
+        var held: VH? = null
+        fun beginHold(x: Float, y: Float) {
+            val v = list.findChildViewUnder(x, y) ?: return
+            val vh = list.getChildViewHolder(v) as? VH ?: return
+            val p = list.getChildAdapterPosition(v)
+            val d = if (p in pages.indices) done[pages[p]] else null
+            val other = (if (showOriginal) d?.tFile else d?.oFile) ?: return
+            if (d?.tFile == null) return
+            held = vh
+            val w = vh.pic.width
+            val fine = zoomBox.fine
+            val key = picKey(other, fine)
+            a.lifecycleScope.launch {
+                val b = views.get(key) ?: withContext(Dispatchers.IO) { decode(other, if (fine) 0 else w) }?.also { views.put(key, it) }
+                if (b != null && held === vh) { vh.pic.tag = key; vh.pic.setImageBitmap(b) }
+            }
+        }
+        fun endHold() {
+            val vh = held ?: return
+            held = null
+            val p = vh.bindingAdapterPosition
+            if (p in pages.indices) adapter.notifyItemChanged(p)
+        }
         list.addOnItemTouchListener(object : androidx.recyclerview.widget.RecyclerView.SimpleOnItemTouchListener() {
-            var held: VH? = null
             val gd = GestureDetector(a, object : GestureDetector.SimpleOnGestureListener() {
-                override fun onSingleTapUp(e: MotionEvent): Boolean {
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (zoomBox.zoomed) return false   // already zoomed in here
                     val v = list.findChildViewUnder(e.x, e.y) ?: return false
                     val p = list.getChildAdapterPosition(v)
                     if (p in pages.indices) zoom(pages[p])
                     return true
                 }
-                override fun onLongPress(e: MotionEvent) {
-                    val v = list.findChildViewUnder(e.x, e.y) ?: return
-                    val vh = list.getChildViewHolder(v) as? VH ?: return
-                    val p = list.getChildAdapterPosition(v)
-                    val d = if (p in pages.indices) done[pages[p]] else null
-                    val other = (if (showOriginal) d?.tFile else d?.oFile) ?: return
-                    if (d?.tFile == null) return
-                    held = vh
-                    val w = vh.pic.width
-                    a.lifecycleScope.launch {
-                        val b = views.get(other.absolutePath) ?: withContext(Dispatchers.IO) { decode(other, w) }?.also { views.put(other.absolutePath, it) }
-                        if (b != null && held === vh) { vh.pic.tag = other.absolutePath; vh.pic.setImageBitmap(b) }
-                    }
-                }
+                override fun onLongPress(e: MotionEvent) { if (!zoomBox.zoomed) beginHold(e.x, e.y) }
             })
             override fun onInterceptTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: MotionEvent): Boolean {
                 gd.onTouchEvent(e)
-                if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
-                    held?.let { vh -> held = null; val p = vh.bindingAdapterPosition; if (p in pages.indices) adapter.notifyItemChanged(p) }
-                }
+                if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) endHold()
                 return false
             }
         })
+        zoomBox.onHold = { x, y -> beginHold(x, y) }
+        zoomBox.onRelease = { endHold() }
+        zoomBox.onSettled = { finenessChanged ->
+            track()
+            if (finenessChanged) {
+                val f = lm.findFirstVisibleItemPosition(); val l = lm.findLastVisibleItemPosition()
+                if (f >= 0) adapter.notifyItemRangeChanged(f, l - f + 1)
+            }
+            if (!asking) kick()
+        }
 
         fun pick(title: String, allowAuto: Boolean, current: String, onPick: (String) -> Unit) =
             TranslateSheet.pickLanguage(a, title, allowAuto, current, have, onPick)
@@ -995,6 +1021,177 @@ object PageTranslate {
         }
     }
 
+    /**
+     * Pinch zoom for the list of pages: two fingers zoom, double tap zooms in and out, one finger
+     * moves around while zoomed in (and scrolls on to the next pages). Not zoomed = a normal list.
+     */
+    private class ZoomList(ctx: Context, private val list: androidx.recyclerview.widget.RecyclerView) : FrameLayout(ctx) {
+        private val maxZoom = 12f
+        private var z = 1f
+        private var tx = 0f
+        private var ty = 0f
+        /** This touch belongs to zooming / moving, not to the list. */
+        private var mine = false
+        private val scroller = android.widget.OverScroller(ctx)
+        private var lastY = 0
+        private var lastX = 0
+        private var anim: android.animation.ValueAnimator? = null
+
+        val zoomed get() = z > 1.01f
+        /** Zoomed in enough to need the full-size pictures. */
+        var fine = false
+            private set
+        /** Touch held on a page (position inside the list), and let go again. */
+        var onHold: ((Float, Float) -> Unit)? = null
+        var onRelease: (() -> Unit)? = null
+        /** Zooming or moving has come to rest; true if [fine] changed. */
+        var onSettled: ((Boolean) -> Unit)? = null
+
+        init {
+            addView(list, LayoutParams(-1, -1))
+            list.pivotX = 0f
+            list.pivotY = 0f
+        }
+
+        /** The middle of the screen, measured inside the list. */
+        fun centerInList() = (height / 2f - ty) / z
+
+        /** Moves the zoomed list; what goes beyond its top or bottom edge scrolls the pages instead. */
+        private fun place(x: Float, y: Float) {
+            tx = x.coerceIn(width - width * z, 0f)
+            val c = y.coerceIn(height - height * z, 0f)
+            val rest = ((c - y) / z).toInt()
+            ty = c
+            if (rest != 0) list.scrollBy(0, rest)
+            list.scaleX = z; list.scaleY = z
+            list.translationX = tx; list.translationY = ty
+        }
+
+        private fun zoomTo(newZ: Float, fx: Float, fy: Float) {
+            val n = newZ.coerceIn(1f, maxZoom)
+            val r = n / z
+            z = n
+            place(fx - (fx - tx) * r, fy - (fy - ty) * r)
+        }
+
+        private fun settle() {
+            if (z < 1.02f && z != 1f) zoomTo(1f, 0f, 0f)
+            val f = z > 1.3f
+            val changed = f != fine
+            fine = f
+            onSettled?.invoke(changed)
+        }
+
+        private val scaler = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(det: ScaleGestureDetector): Boolean {
+                if (mine) zoomTo(z * det.scaleFactor, det.focusX, det.focusY)
+                return true
+            }
+        }).apply { isQuickScaleEnabled = false }
+
+        /** Movement smaller than one list pixel, kept for the next step so slow drags stay exact. */
+        private var spare = 0f
+
+        private fun moveBy(dx: Float, dy: Float) {
+            val want = ty - dy - spare
+            val edge = want.coerceIn(height - height * z, 0f)
+            val over = edge - want
+            spare = over - ((over / z).toInt() * z)
+            place(tx - dx, want)
+        }
+
+        private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+                if (mine) moveBy(dx, dy)
+                return mine
+            }
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                if (!mine || !zoomed) return false
+                lastX = 0; lastY = 0
+                scroller.fling(0, 0, -vx.toInt(), -vy.toInt(), -100000, 100000, -1000000, 1000000)
+                postInvalidateOnAnimation()
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                val from = z
+                val to = if (z > 1.3f) 1f else 2.5f
+                anim?.cancel()
+                anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 220
+                    interpolator = android.view.animation.DecelerateInterpolator()
+                    val fx = e.x; val fy = e.y
+                    addUpdateListener { zoomTo(from + (to - from) * (it.animatedValue as Float), fx, fy) }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) = settle()
+                    })
+                    start()
+                }
+                return true
+            }
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (!zoomed || !mineAtDown) return false
+                // buttons on the page (e.g. Download) still work while zoomed in
+                val down = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_DOWN }
+                val up = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_UP }
+                super@ZoomList.dispatchTouchEvent(down)
+                super@ZoomList.dispatchTouchEvent(up)
+                down.recycle(); up.recycle()
+                return true
+            }
+            override fun onLongPress(e: MotionEvent) {
+                if (mine && !scaler.isInProgress) onHold?.invoke((e.x - tx) / z, (e.y - ty) / z)
+            }
+        })
+        private var mineAtDown = false
+
+        override fun computeScroll() {
+            if (!scroller.computeScrollOffset()) return
+            val x = scroller.currX; val y = scroller.currY
+            val before = list.computeVerticalScrollOffset() to ty
+            moveBy((x - lastX).toFloat(), (y - lastY).toFloat())
+            val stuck = y != lastY && before == (list.computeVerticalScrollOffset() to ty) && kotlin.math.abs(y - lastY) > z
+            lastX = x; lastY = y
+            if (stuck || scroller.isFinished) { scroller.forceFinished(true); settle() } else postInvalidateOnAnimation()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+            super.onSizeChanged(w, h, ow, oh)
+            if (zoomed) place(tx, ty)
+        }
+
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    scroller.forceFinished(true)
+                    spare = 0f
+                    mine = zoomed
+                    mineAtDown = mine
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> if (!mine) {
+                    // second finger: the list lets go, zooming starts
+                    mine = true
+                    val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                    list.stopScroll()
+                }
+            }
+            val wasMine = mine
+            scaler.onTouchEvent(e)
+            gestures.onTouchEvent(e)
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                if (wasMine) {
+                    onRelease?.invoke()
+                    if (scroller.isFinished && anim?.isRunning != true) settle()
+                    mine = false
+                }
+            }
+            if (!wasMine) super.dispatchTouchEvent(e)
+            return true
+        }
+    }
+
     /** Picture view with pinch zoom, pan and double-tap; keeps the zoom when the picture is swapped. Hold = [onHold]. */
     private class ZoomImage(ctx: Context) : ImageView(ctx) {
         var onHold: ((Boolean) -> Unit)? = null
@@ -1047,7 +1244,7 @@ object PageTranslate {
         private val scaler = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(det: ScaleGestureDetector): Boolean {
                 val cur = scale()
-                val f = (cur * det.scaleFactor).coerceIn(fitScale, fitScale * 6) / cur
+                val f = (cur * det.scaleFactor).coerceIn(fitScale, fitScale * 15) / cur
                 m.postScale(f, f, det.focusX, det.focusY); clamp(); return true
             }
         })
