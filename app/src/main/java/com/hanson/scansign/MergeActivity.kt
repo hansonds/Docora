@@ -103,6 +103,7 @@ class MergeActivity : BaseActivity() {
             try { addMore.launch(arrayOf("application/pdf")) } catch (_: Throwable) { picking = false }
         }
         IconTiles.feature(findViewById(R.id.emptyIconBox), findViewById(R.id.emptyIcon), R.drawable.ic_merge, IconTiles.Hue.TEAL)
+        findViewById<View>(R.id.emptyIconBox).background = IconTiles.gradient(this, IconTiles.Hue.TEAL.top, IconTiles.Hue.TEAL.bottom, 28f)
         mergeBtn.setOnClickListener { askName() }
 
         val files = intent.getStringArrayExtra(EXTRA_FILES) ?: emptyArray()

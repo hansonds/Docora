@@ -799,7 +799,8 @@ class PdfDocView @JvmOverloads constructor(
     fun lightnessBehind(area: RectF): Float {
         fun lum(c: Int): Float {
             fun ch(v: Int): Float { val s = v / 255f; return if (s <= 0.04045f) s / 12.92f else Math.pow(((s + 0.055) / 1.055), 2.4).toFloat() }
-            return 0.2126f * ch(Color.red(c)) + 0.7152f * ch(Color.green(c)) + 0.0722f * ch(Color.blue(c))
+            // square root: close to how light it looks, so a few white letters don't outweigh a dark area
+            return kotlin.math.sqrt(0.2126f * ch(Color.red(c)) + 0.7152f * ch(Color.green(c)) + 0.0722f * ch(Color.blue(c)))
         }
         val around = lum(if (area.centerY() < height / 2f) bgTop else bgBottom)
         if (geoms.isEmpty() || pageTop.isEmpty() || area.isEmpty) return around

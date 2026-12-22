@@ -2200,7 +2200,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             val x = (at[0] - base[0]).toFloat(); val y = (at[1] - base[1]).toFloat()
             area.set(x, y, x + v.width, y + v.height)
             val l = doc.lightnessBehind(area)
-            return if (lightInk[v] == true) l < 0.27f else l < 0.19f
+            return if (lightInk[v] == true) l < 0.63f else l < 0.55f
         }
         fun walk(v: View) {
             if (v.visibility != View.VISIBLE || v.width == 0) return
@@ -2215,7 +2215,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
                     lightInk[v] = on
                     v.setTextColor(if (on) light else day.first)
                     if (day.second != null) v.setHintTextColor(if (on) soft else day.second)
-                    v.setShadowLayer(halo, 0f, 0f, if (on) Color.argb(150, 0, 0, 0) else Color.argb(190, 255, 255, 255))
+                    v.setShadowLayer(halo, 0f, 0f, if (on) Color.argb(200, 0, 0, 0) else Color.argb(190, 255, 255, 255))
                 }
                 is android.widget.ImageView -> {
                     val day = dayInk.getOrPut(v) { v.imageTintList to null }
