@@ -215,6 +215,17 @@ object PageTranslate {
         dlg.setContentView(root)
         dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(surface))
+        // the screen's own colour goes on behind the clock and the navigation bar, with icons that show on it
+        dlg.window?.let { w ->
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
+            @Suppress("DEPRECATION")
+            run { w.statusBarColor = Color.TRANSPARENT; w.navigationBarColor = Color.TRANSPARENT }
+            val lightScreen = androidx.core.graphics.ColorUtils.calculateLuminance(surface) > 0.5
+            androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
+                isAppearanceLightStatusBars = lightScreen
+                isAppearanceLightNavigationBars = lightScreen
+            }
+        }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, ins ->
             val b = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             v.setPadding(b.left, b.top, b.right, b.bottom)
