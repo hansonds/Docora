@@ -618,7 +618,7 @@ object PageTranslate {
                 background = round(a, Color.argb(150, 0, 0, 0), 24f)
                 setOnClickListener { z.dismiss() }
             }
-            box.addView(x, FrameLayout.LayoutParams(dp(44f), dp(44f), Gravity.TOP or Gravity.END).apply { topMargin = dp(16f); marginEnd = dp(16f) })
+            box.addView(x, FrameLayout.LayoutParams(dp(44f), dp(44f), Gravity.TOP or Gravity.END).apply { topMargin = dp(40f); marginEnd = dp(16f) })
             val cap = TextView(a).apply {
                 textSize = 12f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
                 setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
@@ -626,6 +626,15 @@ object PageTranslate {
             }
             box.addView(cap, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(24f) })
             z.setContentView(box)
+            // fills the whole screen, also around the camera hole
+            z.window?.let { w ->
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
+                w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.rgb(20, 20, 22)))
+                if (android.os.Build.VERSION.SDK_INT >= 28) w.attributes = w.attributes.apply {
+                    layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
             z.show()
             a.lifecycleScope.launch {
                 val t = d.tFile?.let { f -> withContext(Dispatchers.IO) { decode(f, 0) } }
@@ -1086,7 +1095,7 @@ object PageTranslate {
         }
 
         private fun settle() {
-            if (z < 1.02f && z != 1f) zoomTo(1f, 0f, 0f)
+            if (z < 1.1f && z != 1f) zoomTo(1f, 0f, 0f)
             val f = z > 1.3f
             val changed = f != fine
             fine = f
