@@ -1,0 +1,54 @@
+name: Screen check
+
+# Runs a published Docora build on a test phone (emulator) and keeps screenshots.
+# Started by hand only; it never builds or releases anything.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to test (e.g. build-181)
+        required: true
+      driver:
+        description: Test steps (Python, base64)
+        required: true
+      api:
+        description: Android API level
+        default: '34'
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Get the app and the steps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DRIVER: ${{ inputs.driver }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p Docora.apk
+          printf '%s' "$DRIVER" | base64 -d > driver.py
+          pip install --quiet reportlab pillow
+          mkdir -p shots
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 driver.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
