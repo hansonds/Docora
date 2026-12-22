@@ -88,6 +88,10 @@ open class BaseActivity : AppCompatActivity() {
         // (Own version of enableEdgeToEdge(): uses only current APIs. The see-through bars for
         // Android 8–14 come from the theme.)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        // drawn beside the camera hole too, so the phone doesn't put a black band there in landscape
+        if (behindBars && android.os.Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val lightBars = !darkSystemBars && !night
@@ -115,7 +119,7 @@ open class BaseActivity : AppCompatActivity() {
             if (android.os.Build.VERSION.SDK_INT >= 28) {
                 // older Android versions otherwise keep a black band around the camera hole
                 window.attributes = window.attributes.apply {
-                    layoutInDisplayCutoutMode = if (v) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    layoutInDisplayCutoutMode = if (v || behindBars) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                         else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
                 }
             }
