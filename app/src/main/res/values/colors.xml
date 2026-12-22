@@ -71,4 +71,6 @@
     <color name="editor_bg">#B9BFCA</color>
     <color name="editor_bg_top">#C6CBD5</color>
     <color name="editor_bg_bottom">#A3AAB8</color>
+    <!-- fine edge of cards -->
+    <color name="card_edge">#E3E7F0</color>
 </resources>

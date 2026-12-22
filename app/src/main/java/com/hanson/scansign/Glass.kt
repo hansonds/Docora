@@ -106,6 +106,8 @@ class GlassBarDrawable(
     private val host: View,
     private val backdrop: GlassBackdrop?,
     private val radiusDp: Float,
+    /** Only the blurred page (no rim or shine): the strip behind the phone's status bar. */
+    private val strip: Boolean = false,
 ) : Drawable() {
     private val d = host.resources.displayMetrics.density
     private val rect = RectF()
@@ -178,6 +180,7 @@ class GlassBarDrawable(
         } else {
             canvas.drawRect(rect, fallback)
         }
+        if (strip) { canvas.restore(); return }
         canvas.drawRect(rect, shade)
         canvas.drawRect(rect, shine)
         canvas.restore()
@@ -204,7 +207,8 @@ class GlassBarDrawable(
  */
 class GlassTileDrawable(ctx: Context, private val radiusDp: Float = 14f, private val stateful: Boolean = true) : Drawable() {
     private val d = ctx.resources.displayMetrics.density
-    private val accent = ContextCompat.getColor(ctx, Themes.accent(ctx).primary)
+    /** The strong version of the accent, in dark mode too, so the white icon on it stays readable. */
+    private val accent = ContextCompat.getColor(ctx, Themes.accent(ctx).hero1)
     private val rect = RectF()
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shine = Paint(Paint.ANTI_ALIAS_FLAG)

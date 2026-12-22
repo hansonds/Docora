@@ -1745,6 +1745,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private fun updateChrome() {
         val h = editorRoot.height
         if (h == 0) return
+        inkSoon()
         val dockCover = (h - dock.top).toFloat()
         when {
             fullscreen -> doc.setInsets(dp(4f), dp(8f))
@@ -1787,6 +1788,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         if (on && betaMode) exitBeta()
         if (on) { commitEdit(); setTool(ActiveTool.NONE); doc.clearTextSelection() }
         fullscreen = on
+        statusStrip.visibility = if (on) View.GONE else View.VISIBLE
         fillScreen = on   // page also fills the camera-hole strip at the top
         val ctl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
         val all = androidx.core.view.WindowInsetsCompat.Type.systemBars()
@@ -2140,7 +2142,10 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     /** Frosted glass bars that really show the pages behind them, softly blurred. */
     private fun setupGlass() {
         val backdrop = GlassBackdrop(doc)
-        doc.onDrawn = { backdrop.requestUpdate() }
+        doc.onDrawn = { backdrop.requestUpdate(); inkSoon() }
+        (editorRoot as FrameLayout).addView(statusStrip, 1, FrameLayout.LayoutParams(-1, 0, android.view.Gravity.TOP))
+        statusStrip.background = GlassBarDrawable(statusStrip, backdrop, 0f, strip = true)
+        statusStrip.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         for ((id, r) in listOf(R.id.topBar to 32f, R.id.findBar to 32f, R.id.dock to 32f, R.id.undoBox to 17f, R.id.pagePill to 17f)) {
             val v = findViewById<View>(id) ?: continue
             v.background = GlassBarDrawable(v, backdrop, r)
@@ -2164,33 +2169,101 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     }
 
     private val dayInk = java.util.WeakHashMap<View, Pair<android.content.res.ColorStateList?, android.content.res.ColorStateList?>>()
+    /** Which texts and icons on the glass are light right now. */
+    private val lightInk = java.util.WeakHashMap<View, Boolean>()
+    private var inkWaiting = false
+    private val inkTick = Runnable { inkWaiting = false; applyBarInk() }
+
+    /** The pages moved behind the bars: check the text colours, a few times a second at most. */
+    private fun inkSoon() {
+        if (inkWaiting) return
+        inkWaiting = true
+        editorRoot.postDelayed(inkTick, 80)
+    }
 
     /**
-     * The glass bars show the page behind them. In night reading that page is black, so the text
-     * and icons lying directly on the glass turn light; buttons with their own tile keep dark ink.
+     * The glass bars show the page behind them. Each text and icon lying directly on the glass is
+     * dark over a light part of the page and light over a dark part, with a soft halo so it also
+     * reads where the two meet. Buttons with their own tile keep their colours.
      */
     private fun applyBarInk() {
-        val night = doc.nightMode
-        val light = android.content.res.ColorStateList.valueOf(Color.rgb(240, 242, 247))
-        val soft = android.content.res.ColorStateList.valueOf(Color.rgb(190, 196, 208))
+        if (isDestroyed || !::findBar.isInitialized) return
+        val light = android.content.res.ColorStateList.valueOf(Color.rgb(246, 247, 250))
+        val soft = android.content.res.ColorStateList.valueOf(Color.rgb(205, 210, 220))
+        val at = IntArray(2); val base = IntArray(2)
+        doc.getLocationInWindow(base)
+        val area = android.graphics.RectF()
+        val halo = 3 * resources.displayMetrics.density
+        /** True when [v] should be light now; stays as it was near the middle, so it never flickers. */
+        fun wantsLight(v: View): Boolean {
+            v.getLocationInWindow(at)
+            val x = (at[0] - base[0]).toFloat(); val y = (at[1] - base[1]).toFloat()
+            area.set(x, y, x + v.width, y + v.height)
+            val l = doc.lightnessBehind(area)
+            return if (lightInk[v] == true) l < 0.27f else l < 0.19f
+        }
         fun walk(v: View) {
+            if (v.visibility != View.VISIBLE || v.width == 0) return
             if (v.background is GlassTileDrawable || v is com.google.android.material.button.MaterialButton || v is Chip) return
             if (v.id == R.id.typeDone || v.id == R.id.toolbar || v.id == R.id.toolColors) return
             when (v) {
                 is TextView -> {
                     if (v.currentTextColor == Color.WHITE && !dayInk.containsKey(v)) return   // the BETA badge
                     val day = dayInk.getOrPut(v) { v.textColors to v.hintTextColors }
-                    v.setTextColor(if (night) light else day.first)
-                    if (day.second != null) v.setHintTextColor(if (night) soft else day.second)
+                    val on = wantsLight(v)
+                    if (lightInk[v] == on) return
+                    lightInk[v] = on
+                    v.setTextColor(if (on) light else day.first)
+                    if (day.second != null) v.setHintTextColor(if (on) soft else day.second)
+                    v.setShadowLayer(halo, 0f, 0f, if (on) Color.argb(150, 0, 0, 0) else Color.argb(190, 255, 255, 255))
                 }
                 is android.widget.ImageView -> {
                     val day = dayInk.getOrPut(v) { v.imageTintList to null }
-                    v.imageTintList = if (night) light else day.first
+                    val on = wantsLight(v)
+                    if (lightInk[v] == on) return
+                    lightInk[v] = on
+                    v.imageTintList = if (on) light else day.first
                 }
                 is android.view.ViewGroup -> for (i in 0 until v.childCount) walk(v.getChildAt(i))
             }
         }
-        for (id in intArrayOf(R.id.topBar, R.id.findBar, R.id.dock, R.id.pagePill, R.id.undoBox)) findViewById<View>(id)?.let { walk(it) }
+        for (v in listOf(topBar, findBar, dock, pagePill, undoBox)) walk(v)
+        // the phone's clock and battery icons lie over the page too
+        if (statusStrip.height > 0 && statusStrip.visibility == View.VISIBLE) {
+            val dark = wantsLight(statusStrip)
+            if (lightInk[statusStrip] != dark) {
+                lightInk[statusStrip] = dark
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !doc.nightMode
+                }
+            }
+        }
+    }
+
+    // ---- the page goes on behind the phone's status and navigation bars ----
+
+    override val behindBars = true
+    /** The blurred page behind the clock and battery icons. */
+    private val statusStrip: View by lazy { View(this) }
+    private var barTop = 0
+    private var barBottom = 0
+
+    override fun onBarSizes(top: Int, bottom: Int) {
+        if (!::findBar.isInitialized || fullscreen || (top == barTop && bottom == barBottom)) return
+        barTop = top
+        barBottom = bottom
+        fun margins(v: View, t: Int?, b: Int?) {
+            val lp = v.layoutParams as FrameLayout.LayoutParams
+            if (t != null) lp.topMargin = t
+            if (b != null) lp.bottomMargin = b
+            v.layoutParams = lp
+        }
+        margins(topBar, dp(8f).toInt() + top, null)
+        margins(findBar, dp(8f).toInt() + top, null)
+        margins(formBanner, dp(88f).toInt() + top, null)
+        margins(dock, null, dp(10f).toInt() + bottom)
+        statusStrip.layoutParams = statusStrip.layoutParams.apply { height = top }
     }
 
     /** The ⋮ menu: the actions that don't have a button of their own. */
@@ -2199,7 +2272,14 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         val shown = (0 until src.size()).map { src.getItem(it) }
             .filter { it.itemId != 12 && it.itemId != 5 && it.itemId != 3 && it.isVisible && it.isEnabled }
         AppMenu.show(anchor, shown.map { mi ->
-            AppMenu.Item(mi.title ?: "", if (mi.isCheckable) mi.isChecked else null) { src.performIdentifierAction(mi.itemId, 0) }
+            AppMenu.Item(mi.title ?: "", when (mi.itemId) {
+                11 -> R.drawable.ic_fullscreen
+                8 -> R.drawable.ic_print
+                9 -> R.drawable.ic_night
+                4 -> R.drawable.ic_numbers
+                13 -> R.drawable.ic_web
+                else -> R.drawable.ic_tools
+            }, if (mi.isCheckable) mi.isChecked else null) { src.performIdentifierAction(mi.itemId, 0) }
         })
     }
 
@@ -2415,37 +2495,44 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         doc.pickMode = betaMode
         if (!picking) doc.pickFocus = null
         if (betaMode) betaHint.text = when (t) {
-            ActiveTool.BETA_IMAGE -> "Tap a picture to move, resize, replace or delete it"
-            ActiveTool.BLACKOUT -> "Drag over private details · on Save they're permanently removed (that page is saved as an image)"
-            ActiveTool.WHITEOUT -> "Drag to erase an area"
-            else -> "Tap any text to change it · dashed boxes show what can be edited"
+            ActiveTool.BETA_IMAGE -> "Tap a picture to change it"
+            ActiveTool.BLACKOUT -> "Drag over private details"
+            ActiveTool.WHITEOUT -> "Drag to erase"
+            else -> "Tap text to change it"
         }
-        toolOptions.visibility = if (t == ActiveTool.NONE || picking) View.GONE else View.VISIBLE
+        // Edit PDF has its own header with one Done, so no second one here
+        val plain = betaMode && (t == ActiveTool.WHITEOUT || t == ActiveTool.BLACKOUT)
+        toolOptions.visibility = if (t == ActiveTool.NONE || picking || plain) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.toolDone).visibility = if (betaMode) View.GONE else View.VISIBLE
         findViewById<View>(R.id.shapeScroll).visibility = if (t == ActiveTool.SHAPE) View.VISIBLE else View.GONE
         val showStyle = t != ActiveTool.WHITEOUT && t != ActiveTool.BLACKOUT
         toolColors.visibility = if (showStyle) View.VISIBLE else View.GONE
         (toolWidth.parent as View).visibility = if (showStyle) View.VISIBLE else View.GONE
         when (t) {
             ActiveTool.PEN -> {
-                toolTitle.text = "Draw — one finger draws, two fingers move"
+                toolTitle.text = "Draw on the page"
+                hintOnce("pen_hint", "One finger draws · two fingers move the page")
                 toolColor = prefs.getInt("pen_color", Color.rgb(16, 48, 160))
                 toolWidth.value = prefs.getFloat("pen_width", 2f).coerceIn(0.5f, 16f)
                 buildColors(PEN_COLORS)
             }
             ActiveTool.HIGHLIGHT -> {
-                toolTitle.text = "Highlight — drag over text"
+                toolTitle.text = "Drag over text"
                 toolColor = prefs.getInt("hl_color", HL_COLORS[0])
                 toolWidth.value = prefs.getFloat("hl_width", 12f).coerceIn(0.5f, 16f)
                 buildColors(HL_COLORS)
             }
             ActiveTool.SHAPE -> {
-                toolTitle.text = "Shapes — drag on the page"
+                toolTitle.text = "Drag on the page"
                 toolColor = prefs.getInt("shape_color", Color.rgb(200, 30, 45))
                 toolWidth.value = prefs.getFloat("shape_width", 2f).coerceIn(0.5f, 16f)
                 buildColors(PEN_COLORS)
             }
-            ActiveTool.WHITEOUT -> toolTitle.text = "Whiteout — drag to cover text or marks"
-            ActiveTool.BLACKOUT -> toolTitle.text = "Black out — permanently removed when you save"
+            ActiveTool.WHITEOUT -> toolTitle.text = "Drag to cover"
+            ActiveTool.BLACKOUT -> {
+                toolTitle.text = "Drag to black out"
+                hintOnce("blackout_hint", "When you save, what's covered is removed for good and that page becomes a picture")
+            }
             ActiveTool.NONE, ActiveTool.BETA_TEXT, ActiveTool.BETA_IMAGE -> {}
         }
         widthLabel.text = "Size ${"%.1f".format(toolWidth.value)}"

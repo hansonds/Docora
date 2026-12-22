@@ -267,11 +267,11 @@ class MainActivity : BaseActivity() {
 
     private fun recentOptions(anchor: View, e: Recents.Entry) {
         AppMenu.show(anchor, listOf(
-            AppMenu.Item("Open") { openRecent(e) },
-            AppMenu.Item("Share") { ShareSheet.show(this, e.file, e.name) },
-            AppMenu.Item("Print") { Ui.print(this, e.file, e.name) },
-            AppMenu.Item("Remove from this list") { Recents.remove(this, e.key); reload() },
-            AppMenu.Item("Clear all recently opened") {
+            AppMenu.Item("Open", R.drawable.ic_folder) { openRecent(e) },
+            AppMenu.Item("Share", R.drawable.ic_share) { ShareSheet.show(this, e.file, e.name) },
+            AppMenu.Item("Print", R.drawable.ic_print) { Ui.print(this, e.file, e.name) },
+            AppMenu.Item("Remove from this list", R.drawable.ic_close) { Recents.remove(this, e.key); reload() },
+            AppMenu.Item("Clear all recently opened", R.drawable.ic_clear_all) {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Clear recently opened?")
                     .setMessage("Only this list is cleared. Your saved and edited PDFs are not affected.")
@@ -284,18 +284,18 @@ class MainActivity : BaseActivity() {
 
     private fun options(anchor: View, f: File) {
         AppMenu.show(anchor, listOf(
-            AppMenu.Item("Open & edit") { startActivity(PdfEditorActivity.intent(this, f)) },
-            AppMenu.Item("Share") { Ui.share(this, f) },
-            AppMenu.Item("Print") { Ui.print(this, f) },
-            AppMenu.Item("Open in another app") {
+            AppMenu.Item("Open & edit", R.drawable.ic_edit_doc) { startActivity(PdfEditorActivity.intent(this, f)) },
+            AppMenu.Item("Share", R.drawable.ic_share) { Ui.share(this, f) },
+            AppMenu.Item("Print", R.drawable.ic_print) { Ui.print(this, f) },
+            AppMenu.Item("Open in another app", R.drawable.ic_open_new) {
                 try {
                     Storage.openPdfExternally(this, f)
                 } catch (e: Exception) {
                     Ui.note(this, "No other PDF app installed")
                 }
             },
-            AppMenu.Item("Rename") { rename(f) },
-            AppMenu.Item("Delete") {
+            AppMenu.Item("Rename", R.drawable.ic_rename) { rename(f) },
+            AppMenu.Item("Delete", R.drawable.ic_delete, danger = true) {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Delete ${f.name}?")
                     .setMessage("The copy in Downloads (if any) is not affected.")

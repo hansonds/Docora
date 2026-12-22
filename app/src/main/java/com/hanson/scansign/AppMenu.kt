@@ -22,10 +22,12 @@ import android.widget.TextView
  */
 object AppMenu {
 
-    /** [checked] = null for a plain action, true / false for an on-off one. */
-    class Item(val title: CharSequence, val checked: Boolean? = null, val run: () -> Unit)
+    /** [checked] = null for a plain action, true / false for an on-off one. [danger] = shown in red (deletes something). */
+    class Item(val title: CharSequence, val icon: Int, val checked: Boolean? = null, val danger: Boolean = false, val run: () -> Unit)
 
     private val INK = Color.rgb(27, 30, 37)
+    private val ICON = Color.rgb(74, 82, 99)
+    private val DANGER = Color.rgb(198, 40, 40)
     private val ACCENT = Color.rgb(36, 87, 245)
     private val CARD = Color.WHITE
 
@@ -59,17 +61,22 @@ object AppMenu {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(48f)
-                setPadding(dp(18f), 0, dp(18f), 0)
+                setPadding(dp(16f), 0, dp(18f), 0)
                 isClickable = true
                 isFocusable = true
                 background = RippleDrawable(ColorStateList.valueOf(Color.argb(36, 27, 30, 37)), null, ColorDrawable(Color.WHITE))
                 contentDescription = if (it.checked == null) it.title else "${it.title}, ${if (it.checked) "on" else "off"}"
                 setOnClickListener { _ -> popup.dismiss(); it.run() }
             }
+            row.addView(ImageView(ctx).apply {
+                setImageResource(it.icon)
+                imageTintList = ColorStateList.valueOf(if (it.danger) DANGER else ICON)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(21f), dp(21f)).apply { marginEnd = dp(14f) })
             row.addView(TextView(ctx).apply {
                 text = it.title
                 textSize = 16f
-                setTextColor(INK)
+                setTextColor(if (it.danger) DANGER else INK)
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -91,8 +98,8 @@ object AppMenu {
         var widest = 0
         for (i in 0 until list.childCount) {
             val row = list.getChildAt(i) as LinearLayout
-            val tv = row.getChildAt(0) as TextView
-            val extra = if (row.childCount > 1) dp(40f) else 0
+            val tv = row.getChildAt(1) as TextView
+            val extra = dp(35f) + if (row.childCount > 2) dp(40f) else 0
             widest = maxOf(widest, tv.paint.measureText(tv.text.toString()).toInt() + dp(40f) + extra)
         }
         val frame = android.graphics.Rect().also { anchor.getWindowVisibleDisplayFrame(it) }

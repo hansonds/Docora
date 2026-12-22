@@ -792,6 +792,36 @@ class PdfDocView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * How light (0 = black … 1 = white, as the eye sees it) the glass is over an area of this view:
+     * the blurred pages and the space around them, averaged. For choosing dark or light text on it.
+     */
+    fun lightnessBehind(area: RectF): Float {
+        fun lum(c: Int): Float {
+            fun ch(v: Int): Float { val s = v / 255f; return if (s <= 0.04045f) s / 12.92f else Math.pow(((s + 0.055) / 1.055), 2.4).toFloat() }
+            return 0.2126f * ch(Color.red(c)) + 0.7152f * ch(Color.green(c)) + 0.0722f * ch(Color.blue(c))
+        }
+        val around = lum(if (area.centerY() < height / 2f) bgTop else bgBottom)
+        if (geoms.isEmpty() || pageTop.isEmpty() || area.isEmpty) return around
+        val pages = visibleRange().map { it to pageScreenRect(it) }
+        val cols = 8; val rows = 3
+        var sum = 0f
+        for (iy in 0 until rows) for (ix in 0 until cols) {
+            val x = area.left + area.width() * (ix + 0.5f) / cols
+            val y = area.top + area.height() * (iy + 0.5f) / rows
+            val hit = pages.firstOrNull { it.second.contains(x, y) }
+            sum += if (hit == null) around else {
+                val b = blurredPage(hit.first)
+                var c = Color.WHITE
+                if (b != null) c = b.getPixel(
+                    ((x - hit.second.left) / hit.second.width() * b.width).toInt().coerceIn(0, b.width - 1),
+                    ((y - hit.second.top) / hit.second.height() * b.height).toInt().coerceIn(0, b.height - 1))
+                lum(if (nightMode) Color.rgb(255 - Color.red(c), 255 - Color.green(c), 255 - Color.blue(c)) else c)
+            }
+        }
+        return sum / (cols * rows)
+    }
+
     private fun drawContent(canvas: Canvas) {
         if (bgPaint.shader == null && height > 0) {
             bgPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, height.toFloat(), bgTop, bgBottom, android.graphics.Shader.TileMode.CLAMP)

@@ -69,8 +69,8 @@ class MergeActivity : BaseActivity() {
         tb.menu.add(0, 1, 0, "More options").setIcon(R.drawable.ic_more).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         tb.setOnMenuItemClickListener { item: MenuItem ->
             AppMenu.show(tb.findViewById(item.itemId) ?: tb, listOf(
-                AppMenu.Item("Reverse order") { entries.reverse(); adapter.notifyDataSetChanged() },
-                AppMenu.Item("Sort by name") { entries.sortBy { it.name.lowercase() }; adapter.notifyDataSetChanged() }
+                AppMenu.Item("Reverse order", R.drawable.ic_swap_vert) { entries.reverse(); adapter.notifyDataSetChanged() },
+                AppMenu.Item("Sort by name", R.drawable.ic_sort) { entries.sortBy { it.name.lowercase() }; adapter.notifyDataSetChanged() }
             ))
             true
         }
@@ -97,11 +97,12 @@ class MergeActivity : BaseActivity() {
         })
         touch.attachToRecyclerView(list)
 
-        findViewById<MaterialButton>(R.id.btnAdd).setOnClickListener {
+        for (id in intArrayOf(R.id.btnAdd, R.id.btnAddBig)) findViewById<MaterialButton>(id).setOnClickListener {
             if (picking) return@setOnClickListener
             picking = true
             try { addMore.launch(arrayOf("application/pdf")) } catch (_: Throwable) { picking = false }
         }
+        IconTiles.feature(findViewById(R.id.emptyIconBox), findViewById(R.id.emptyIcon), R.drawable.ic_merge, IconTiles.Hue.TEAL)
         mergeBtn.setOnClickListener { askName() }
 
         val files = intent.getStringArrayExtra(EXTRA_FILES) ?: emptyArray()
@@ -165,6 +166,12 @@ class MergeActivity : BaseActivity() {
         summary.text = "${entries.size} files · $pages pages · ${Formatter.formatShortFileSize(this, size)}"
         mergeBtn.text = "Merge ${entries.size} files"
         mergeBtn.isEnabled = entries.size >= 2
+        // nothing chosen yet: a friendly start instead of an empty list
+        val none = entries.isEmpty()
+        findViewById<View>(R.id.emptyBox).visibility = if (none) View.VISIBLE else View.GONE
+        for (id in intArrayOf(R.id.summary, R.id.orderHint, R.id.list, R.id.bottomBar))
+            findViewById<View>(id).visibility = if (none) View.GONE else View.VISIBLE
+        findViewById<MaterialToolbar>(R.id.toolbar).menu.findItem(1)?.isVisible = entries.size > 1
     }
 
     private fun askName() {

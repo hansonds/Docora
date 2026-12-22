@@ -98,6 +98,13 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     /**
+     * True for a screen that draws behind the phone's status and navigation bars. It gets their
+     * sizes in [onBarSizes] and keeps its own controls clear of them.
+     */
+    protected open val behindBars = false
+    protected open fun onBarSizes(top: Int, bottom: Int) {}
+
+    /**
      * Full-screen reading: the content also fills the camera-hole (cutout) strip and the hidden
      * status bar's space; only bars still on screen (e.g. the Back/Home buttons) keep their room.
      */
@@ -122,7 +129,14 @@ open class BaseActivity : AppCompatActivity() {
             val bars = if (fillScreen) insets.getInsets(WindowInsetsCompat.Type.systemBars())
                 else insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            v.setPadding(bars.left, bars.top, bars.right, kotlin.math.max(bars.bottom, ime.bottom))
+            if (behindBars) {
+                val typing = ime.bottom > bars.bottom
+                v.setPadding(bars.left, 0, bars.right, if (typing) ime.bottom else if (fillScreen) bars.bottom else 0)
+                // the sizes the bars have when shown, so nothing jumps while they slide in or out
+                val shown = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
+                val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                onBarSizes(kotlin.math.max(shown.top, cut.top), if (typing) 0 else shown.bottom)
+            } else v.setPadding(bars.left, bars.top, bars.right, kotlin.math.max(bars.bottom, ime.bottom))
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(root)

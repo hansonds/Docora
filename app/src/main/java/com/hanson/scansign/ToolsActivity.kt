@@ -33,10 +33,10 @@ class ToolsActivity : BaseActivity() {
     enum class Tool(val title: String, val sub: String, val icon: Int, val bg: Int, val fg: Int, val section: String) {
         SIGN("Sign & edit", "Sign, text, draw, stamps", R.drawable.ic_sign, R.color.icon_tile_4, R.color.brand_purple, "Edit"),
         ORGANIZE("Organize pages", "Reorder, rotate, delete, add", R.drawable.ic_pages, R.color.icon_tile_1, R.color.brand, "Edit"),
-        MERGE("Merge PDFs", "Combine several files", R.drawable.ic_merge, R.color.icon_tile_2, R.color.md_secondary, "Pages"),
-        SPLIT("Split PDF", "Into pages or ranges", R.drawable.ic_split, R.color.icon_tile_3, R.color.danger, "Pages"),
-        EXTRACT("Extract pages", "Pick pages into a new file", R.drawable.ic_pdf, R.color.icon_tile_1, R.color.brand, "Pages"),
-        COMPRESS("Compress", "Make the file smaller", R.drawable.ic_compress, R.color.icon_tile_2, R.color.md_secondary, "Optimize"),
+        MERGE("Merge PDFs", "Combine several files", R.drawable.ic_merge, R.color.icon_tile_2, R.color.md_secondary, "Pages & size"),
+        SPLIT("Split PDF", "Into pages or ranges", R.drawable.ic_split, R.color.icon_tile_3, R.color.danger, "Pages & size"),
+        EXTRACT("Extract pages", "Pick pages into a new file", R.drawable.ic_pdf, R.color.icon_tile_1, R.color.brand, "Pages & size"),
+        COMPRESS("Compress", "Make the file smaller", R.drawable.ic_compress, R.color.icon_tile_2, R.color.md_secondary, "Pages & size"),
         TO_JPG("PDF to JPG", "Save pages as images", R.drawable.ic_jpg, R.color.icon_tile_3, R.color.danger, "Convert"),
         IMAGES("Images to PDF", "Photos into one PDF", R.drawable.ic_photo, R.color.icon_tile_4, R.color.brand_purple, "Convert"),
         OCR_TEXT("Extract text (OCR)", "Copy text from scans", R.drawable.ic_ocr, R.color.icon_tile_1, R.color.brand, "Text recognition"),
@@ -106,7 +106,6 @@ class ToolsActivity : BaseActivity() {
                 container.addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = gap
                 })
-                // a short last row stretches its tiles so there is no empty gap
                 row.forEachIndexed { i, t ->
                     val tile = LayoutInflater.from(this).inflate(R.layout.tile_action, line, false)
                     val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
@@ -117,6 +116,10 @@ class ToolsActivity : BaseActivity() {
                     tile.findViewById<TextView>(R.id.subtitle).text = t.sub
                     tile.setOnClickListener { start(t) }
                     line.addView(tile)
+                }
+                // every tile keeps the same size, also in a short last row
+                repeat(cols - row.size) {
+                    line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = gap })
                 }
             }
         }

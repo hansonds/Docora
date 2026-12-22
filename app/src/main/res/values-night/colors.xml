@@ -40,4 +40,6 @@
     <color name="dock_label">#C3C9D4</color>
     <color name="dock_label_shadow">#B3000000</color>
     <color name="glass_shade">#40000000</color>
+    <!-- fine edge of cards -->
+    <color name="card_edge">#00000000</color>
 </resources>
