@@ -90,7 +90,23 @@ object Scanner {
     }
 
     /** Perspective-corrects [src] using the quad (TL, TR, BR, BL) in bitmap coordinates. */
-    fun warp(src: Bitmap, quad: List<PointF>): Bitmap {
+    fun warp(src: Bitmap, quad: List<PointF>): Bitmap = try {
+        straighten(src, quad)
+    } catch (e: Throwable) {
+        // the engine couldn't (e.g. corners on one line): plain crop around the corners
+        boxCrop(src, quad)
+    }
+
+    private fun boxCrop(src: Bitmap, q: List<PointF>): Bitmap {
+        val l = q.minOf { it.x }.toInt().coerceIn(0, src.width - 1)
+        val t = q.minOf { it.y }.toInt().coerceIn(0, src.height - 1)
+        val r = q.maxOf { it.x }.toInt().coerceIn(l + 1, src.width)
+        val b = q.maxOf { it.y }.toInt().coerceIn(t + 1, src.height)
+        val out = Bitmap.createBitmap(src, l, t, r - l, b - t)
+        return if (out === src) src.copy(Bitmap.Config.ARGB_8888, false) else out
+    }
+
+    private fun straighten(src: Bitmap, quad: List<PointF>): Bitmap {
         val q = orderPoints(quad)
         val (tl, tr, br, bl) = q
         val wTop = hypot((tr.x - tl.x).toDouble(), (tr.y - tl.y).toDouble())
@@ -102,11 +118,7 @@ object Scanner {
 
         if (!App.openCvReady) {
             // no OpenCV: simple rectangular crop of the bounding box
-            val l = q.minOf { it.x }.toInt().coerceIn(0, src.width - 1)
-            val t = q.minOf { it.y }.toInt().coerceIn(0, src.height - 1)
-            val r = q.maxOf { it.x }.toInt().coerceIn(l + 1, src.width)
-            val b = q.maxOf { it.y }.toInt().coerceIn(t + 1, src.height)
-            return Bitmap.createBitmap(src, l, t, r - l, b - t)
+            return boxCrop(src, q)
         }
 
         val srcMat = Mat()

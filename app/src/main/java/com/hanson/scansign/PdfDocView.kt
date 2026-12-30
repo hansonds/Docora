@@ -54,6 +54,8 @@ class PdfDocView @JvmOverloads constructor(
         fun onAnyTap() {}
         /** A tap that landed on nothing (no item, field or selection): used to show / hide the bars. */
         fun onEmptyTap() {}
+        /** A tap on a link of the PDF. */
+        fun onLinkTapped(link: PdfLink) {}
         /** Return true to swallow a tap at (x, y) completely (e.g. a tap next to the typing box). */
         fun consumeTap(x: Float, y: Float): Boolean = false
         /** A pen stroke or shape was just drawn. */
@@ -292,6 +294,8 @@ class PdfDocView @JvmOverloads constructor(
     private var renderer: PageRenderer? = null
     private var widgetsByPage: Map<Int, List<FormWidget>> = emptyMap()
     private var items: MutableList<EditItem> = ArrayList()
+    /** Clickable links of each page. */
+    var links: Map<Int, List<PdfLink>> = emptyMap()
     var selected: EditItem? = null
         private set
     var showFields = true
@@ -513,18 +517,36 @@ class PdfDocView @JvmOverloads constructor(
             invalidate()
         }
 
-    fun setDocument(geoms: List<PageGeom>, renderer: PageRenderer, widgets: List<FormWidget>, items: MutableList<EditItem>) {
+    fun setDocument(geoms: List<PageGeom>, renderer: PageRenderer, widgets: List<FormWidget>, items: MutableList<EditItem>, samePages: Boolean = false) {
         pageWords.clear()
         selPage = -1; selA = -1; selB = -1; pendingSel = null
         this.geoms = geoms
         this.renderer = renderer
         this.widgetsByPage = widgets.groupBy { it.page }
         this.items = items
-        baseCache.evictAll()
+        stale.clear()
+        if (samePages) stale.addAll(baseCache.snapshot().keys)   // shown until the new pictures are ready
+        else { baseCache.evictAll(); blurCache.clear() }
         retries.clear()
         clearTiles()
         relayout()
         invalidate()
+    }
+
+    /** Pages whose picture is from before the document was read completely. */
+    private val stale = HashSet<Int>()
+
+    /** The real page sizes are known now: what's on screen stays where it is. */
+    fun setSizes(geoms: List<PageGeom>) {
+        if (geoms.size != this.geoms.size || pageTop.isEmpty()) { this.geoms = geoms; relayout(); invalidate(); return }
+        val top = pageAtDocY(((scrollYf + insetTop) / zoom).toFloat())
+        val into = ((scrollYf + insetTop) / zoom - pageTop[top]) / pageH[top]
+        this.geoms = geoms
+        clearTiles()
+        relayout()
+        scrollYf = (pageTop[top] + into * pageH[top]) * zoom - insetTop
+        clampScroll()
+        onViewportChanged()
     }
 
     val pageCount: Int get() = geoms.size
@@ -599,6 +621,7 @@ class PdfDocView @JvmOverloads constructor(
     fun release() {
         handler.removeCallbacksAndMessages(null)
         baseCache.evictAll()
+        blurCache.clear()
         clearTiles()
     }
 
@@ -851,6 +874,7 @@ class PdfDocView @JvmOverloads constructor(
             val base = baseCache.get(i)
             if (base != null) {
                 canvas.drawBitmap(base, null, r, bmpPaint)
+                if (i in stale) requestBase(i)
             } else {
                 canvas.drawText("Page ${i + 1}", r.centerX(), r.centerY(), placeholderText)
                 requestBase(i)
@@ -881,11 +905,13 @@ class PdfDocView @JvmOverloads constructor(
 
     private fun requestBase(i: Int) {
         val r = renderer ?: return
-        if (baseCache.get(i) != null || !pending.add(i)) return
+        if ((baseCache.get(i) != null && i !in stale) || !pending.add(i)) return
         val w = contentW.roundToInt().coerceIn(200, 1600)
         r.renderPage(i, w, stillWanted = { i in wantFirst..wantLast }) { bmp ->
             pending.remove(i)
-            if (bmp != null) {
+            if (renderer !== r) invalidate()   // from before the document changed: ask again
+            else if (bmp != null) {
+                stale.remove(i)
                 baseCache.put(i, bmp)
                 invalidate()
             } else if (i in visibleRange() && (retries[i] ?: 0) < 3) {
@@ -1240,7 +1266,7 @@ class PdfDocView @JvmOverloads constructor(
             val label = "${currentPage() + 1} / ${geoms.size}"
             val bw = bubbleText.measureText(label) + 28 * density
             val bh = 38 * density
-            val by = (top + thumbH / 2 - bh / 2).coerceIn(4 * density, height - bh - 4 * density)
+            val by = (top + thumbH / 2 - bh / 2).coerceIn(4 * density, max(4 * density, height - bh - 4 * density))
             val bx = right - w - 12 * density - bw
             canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), bh / 2, bh / 2, bubblePaint)
             canvas.drawText(label, bx + bw / 2, by + bh / 2 + bubbleText.textSize * 0.35f, bubbleText)
@@ -1530,6 +1556,26 @@ class PdfDocView @JvmOverloads constructor(
                 return
             }
         }
+        linkAt(x, y)?.let { listener?.onLinkTapped(it); return }
         listener?.onEmptyTap()
+    }
+
+    /** The link under a finger at (x, y): the one touched exactly, else one within a few millimetres. */
+    private fun linkAt(x: Float, y: Float): PdfLink? {
+        for (i in visibleRange()) {
+            val pr = pageScreenRect(i)
+            if (!pr.contains(x, y)) continue
+            val list = links[i] ?: continue
+            var best: PdfLink? = null
+            var bestD = 7 * density
+            for (l in list) {
+                val r = RectF(pr.left + l.rect.left * pr.width(), pr.top + l.rect.top * pr.height(),
+                    pr.left + l.rect.right * pr.width(), pr.top + l.rect.bottom * pr.height())
+                val d = hypot(max(0f, max(r.left - x, x - r.right)), max(0f, max(r.top - y, y - r.bottom)))
+                if (d < bestD) { bestD = d; best = l }
+            }
+            return best
+        }
+        return null
     }
 }

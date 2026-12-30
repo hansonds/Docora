@@ -150,9 +150,19 @@ object SigColors {
 
     /** A copy of [original] in [ink] for placing on a page ([original] itself for Original). */
     fun colouredCopy(ctx: Context, original: File, ink: InkColor): File {
-        val rgb = ink.rgb ?: return original
+        val rgb = ink.rgb
+        if (rgb == null) {
+            // the page keeps its own copy, so deleting or recolouring the saved signature later doesn't touch it
+            if (original.parentFile?.absolutePath != Storage.signatureDir(ctx).absolutePath) return original
+            val own = File(colouredDir(ctx), "${original.nameWithoutExtension}_${original.lastModified()}_original.png")
+            return try {
+                if (!own.exists() || own.length() != original.length()) original.copyTo(own, overwrite = true)
+                own.setLastModified(System.currentTimeMillis())
+                own
+            } catch (_: Throwable) { original }
+        }
         val out = File(colouredDir(ctx), "${original.nameWithoutExtension}_${original.lastModified()}_${ink.name.lowercase()}_v3.png")
-        if (out.exists() && out.length() > 0) return out
+        if (out.exists() && out.length() > 0) { out.setLastModified(System.currentTimeMillis()); return out }
         val src = BitmapFactory.decodeFile(original.absolutePath) ?: return original
         write(recolor(src, rgb), out)
         src.recycle()

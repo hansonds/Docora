@@ -17,6 +17,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -137,7 +138,10 @@ object ShareSheet {
                 val out = File(dir, if (forCompress) "c_${o.level!!.name.lowercase()}_${System.nanoTime()}.pdf"
                     else "${o.level!!.name.lowercase()}_${file.name}")
                 val ok = withContext(Dispatchers.IO) {
-                    try { PdfTools.compress(file, out, o.level, null) } catch (e: Throwable) { false }
+                    try { PdfTools.compress(file, out, o.level) { _, _ ->
+                        // the sheet was closed: don't go on working for nothing
+                        if (!isActive) throw java.util.concurrent.CancellationException()
+                    } } catch (e: Throwable) { false }
                 }
                 if (job?.isCancelled == true) return@launch
                 o.spinner.visibility = View.GONE

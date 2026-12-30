@@ -135,7 +135,7 @@ class CropActivity : BaseActivity() {
         if (path == null) { finish(); return }
         val hintQuad = intent.getFloatArrayExtra(EXTRA_HINT)
         setBusy(true)
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { setBusy(false) }) {
             val bmp = withContext(Dispatchers.IO) { ImageUtils.load(File(path)) }
             if (bmp == null) {
                 Ui.note(this@CropActivity, "Could not open this image", long = true)
@@ -172,7 +172,7 @@ class CropActivity : BaseActivity() {
             val s = 220f / max(base.width, base.height)
             if (s < 1f) Bitmap.createScaledBitmap(base, (base.width * s).roundToInt(), (base.height * s).roundToInt(), true) else base
         }
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { setBusy(false) }) {
             val thumbs = withContext(Dispatchers.Default) {
                 ScanFilter.values().associateWith { f -> try { Scanner.applyFilter(thumbSrc, f) } catch (_: Throwable) { thumbSrc } }
             }
@@ -234,9 +234,10 @@ class CropActivity : BaseActivity() {
     }
 
     private fun autoDetect() {
+        if (busy) return
         val bmp = source ?: return
         setBusy(true)
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { setBusy(false) }) {
             val quad = withContext(Dispatchers.Default) { Scanner.detect(bmp) }
             if (quad != null) cropView.setQuad(quad)
             else Ui.note(this@CropActivity, "No clear page edges found — adjust by hand")
@@ -245,9 +246,10 @@ class CropActivity : BaseActivity() {
     }
 
     private fun rotate() {
+        if (busy) return
         val bmp = source ?: return
         setBusy(true)
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { setBusy(false) }) {
             val rotated = withContext(Dispatchers.Default) { ImageUtils.rotate(bmp, 90f, recycleSrc = false) }
             source = rotated
             turns = (turns + 1) % 4
@@ -268,7 +270,7 @@ class CropActivity : BaseActivity() {
         setBusy(true)
         if (mode == MODE_SIG) {
             val r = ratioView.getCrop()
-            lifecycleScope.launch {
+            lifecycleScope.launch(Ui.guard(this) { setBusy(false) }) {
                 val out = Storage.newWorkFile(this@CropActivity, "png")
                 withContext(Dispatchers.IO) {
                     val l = r.left.roundToInt().coerceIn(0, bmp.width - 1)
@@ -285,7 +287,7 @@ class CropActivity : BaseActivity() {
         }
         val quad = cropView.getQuad()
         warpedQuad = CropCorners.toNorm(quad, bmp.width, bmp.height)
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { setBusy(false) }) {
             val w = withContext(Dispatchers.Default) { Scanner.warp(bmp, quad) }
             warped = w
             warpedSmall = withContext(Dispatchers.Default) {
@@ -311,7 +313,7 @@ class CropActivity : BaseActivity() {
     private fun refreshPreview() {
         val small = warpedSmall ?: return
         val f = filter
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { setBusy(false) }) {
             val shown = withContext(Dispatchers.Default) { Scanner.applyFilter(small, f) }
             preview.setImageBitmap(shown)
         }
@@ -322,7 +324,7 @@ class CropActivity : BaseActivity() {
         val f = filter
         if (mode != MODE_SIG && ScanSession.filter == null) ScanSession.filter = f
         setBusy(true)
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { setBusy(false) }) {
             val out = Storage.newWorkFile(this@CropActivity, "jpg")
             val turnedPhoto = withContext(Dispatchers.Default) {
                 val filtered = Scanner.applyFilter(w, f)

@@ -108,6 +108,12 @@ class OrganizeActivity : BaseActivity() {
         }
     }
 
+    /** The phone was turned: only the number of columns changes, the work done here stays. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::grid.isInitialized) (grid.layoutManager as? GridLayoutManager)?.spanCount = Ui.columns(this, 125, 3)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         renderer?.close()
@@ -188,7 +194,7 @@ class OrganizeActivity : BaseActivity() {
         val pick = targets().map { PageOp(it.src, it.rot) }
         Ui.runJob(this, "Extracting", {
             val out = Storage.uniquePdf(this, "${name}_extract")
-            PdfTools.organize(src, pick, out)
+            Storage.writing(out) { PdfTools.organize(src, pick, it) }
             Pair(out, Storage.exportToDownloads(this, out))
         }) { (out, exported) -> Ui.showSaved(this, out, exported) }
     }
@@ -199,7 +205,7 @@ class OrganizeActivity : BaseActivity() {
         Ui.runJob(this, "Saving", {
             val base = if (name.endsWith("_organized")) name else "${name}_organized"
             val out = Storage.uniquePdf(this, base)
-            PdfTools.organize(src, ops.map { PageOp(it.src, it.rot) }, out)
+            Storage.writing(out) { f -> PdfTools.organize(src, ops.map { PageOp(it.src, it.rot) }, f) }
             Pair(out, Storage.exportToDownloads(this, out))
         }) { (out, exported) ->
             changed = false
@@ -238,7 +244,8 @@ class OrganizeActivity : BaseActivity() {
             pending.remove(idx)
             if (bmp != null) {
                 thumbs.put(idx, bmp)
-                adapter.notifyDataSetChanged()
+                // only the page this picture belongs to (redrawing the whole grid each time made it slow)
+                for (k in ops.indices) if (ops[k].src == idx) adapter.notifyItemChanged(k, "picture")
             }
         }
     }

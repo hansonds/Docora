@@ -56,11 +56,13 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
         <activity
             android:name=".CropActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
             android:theme="@style/Theme.ScanSign.Dark" />
         <activity
             android:name=".PagePreviewActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
             android:theme="@style/Theme.ScanSign.Dark" />
-        <activity android:name=".SignatureEditActivity" />
+        <activity android:name=".SignatureEditActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation" />
         <activity android:name=".SignaturesActivity" />
         <activity
             android:name=".PdfEditorActivity"
@@ -71,17 +73,17 @@
             android:theme="@style/Theme.ScanSign.Camera" />
         <activity android:name=".AboutActivity" />
         <activity android:name=".ToolsActivity" />
-        <activity android:name=".MergeActivity" />
-        <activity android:name=".OrganizeActivity" />
-        <activity android:name=".TextResultActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".MergeActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation" />
+        <activity android:name=".OrganizeActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation" />
+        <activity android:name=".TextResultActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".SettingsActivity" />
-        <activity android:name=".TranslateLanguagesActivity" />
+        <activity android:name=".TranslateLanguagesActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation" />
         <!-- Google's document scanner screen: allow any orientation (large screens, foldables) -->
         <activity
             android:name="com.google.mlkit.vision.documentscanner.internal.GmsDocumentScanningDelegateActivity"
             android:screenOrientation="unspecified"
             tools:replace="android:screenOrientation" />
-        <activity android:name=".DrawSignatureActivity" android:screenOrientation="unspecified" />
+        <activity android:name=".DrawSignatureActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation" android:screenOrientation="unspecified" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

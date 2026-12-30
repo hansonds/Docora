@@ -94,6 +94,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private val items = ArrayList<EditItem>()
     private var dirty = false
     private var busy = false
+    /** Too little memory for something: say so, and go on. */
+    private val safe by lazy { Ui.guard(this) { setLoading(false, null) } }
     /** Signature field waiting for a signature to be picked. */
     private var pendingSigWidget: FormWidget? = null
 
@@ -104,15 +106,15 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         if (res.resultCode != Activity.RESULT_OK || path == null) return@registerForActivityResult
         val ink = try { InkColor.valueOf(res.data?.getStringExtra(SignaturesActivity.EXTRA_INK) ?: "ORIGINAL") } catch (_: Throwable) { InkColor.ORIGINAL }
         val original = File(path)
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val file = withContext(Dispatchers.IO) { SigColors.colouredCopy(this@PdfEditorActivity, original, ink) }
             if (widget != null) placeSignatureInField(file, widget, original, ink) else addSignature(file, original = original, ink = ink)
         }
     }
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        lifecycleScope.launch {
+        if (uri == null) { pendingImageRect = null; return@registerForActivityResult }
+        lifecycleScope.launch(safe) {
             val f = withContext(Dispatchers.IO) {
                 val raw = Storage.copyUriToWork(this@PdfEditorActivity, uri, "img") ?: return@withContext null
                 // normalise orientation and size; keep PNG transparency, otherwise JPEG
@@ -126,7 +128,11 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             else {
                 val target = pendingImageRect
                 pendingImageRect = null
-                if (target != null) placeImageIn(f, target.first, target.second) else addSignature(f, width = 0.45f)
+                if (target != null) {
+                    // only now does the old picture go: cancelling the choice leaves the page as it was
+                    items.add(target.third)
+                    placeImageIn(f, target.first, target.second)
+                } else addSignature(f, width = 0.45f)
             }
         }
     }
@@ -220,7 +226,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     /** Copies a PDF shared or opened from another app (WhatsApp, Files, Gmail…) and opens it. */
     private fun openFromLink(uri: android.net.Uri) {
         setLoading(true, "Opening…")
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val name = withContext(Dispatchers.IO) { Storage.displayName(this@PdfEditorActivity, uri) } ?: "document.pdf"
             val f = withContext(Dispatchers.IO) { Storage.copyUriToWork(this@PdfEditorActivity, uri, "pdf") }
             if (f == null) {
@@ -237,7 +243,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     }
 
     override fun onDestroy() {
-        Storage.releaseInUse(source)
+        if (::source.isInitialized) Storage.releaseInUse(source)
         pdf?.let { Storage.releaseInUse(it.displayFile) }
         super.onDestroy()
         findJob?.cancel()
@@ -252,29 +258,35 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private var needsFull = false
     /** That data is being read right now. */
     private var preparing = false
+    /** It's being read by itself in the background: the user isn't waiting for it. */
+    private var quiet = false
     /** The editing action to continue with once it's ready. */
     private var afterPrepare: (() -> Unit)? = null
 
     /** Reads a long document's editing data (only when an editing tool is used), then runs [then]. */
-    private fun prepareEditing(then: (() -> Unit)?) {
+    private fun prepareEditing(then: (() -> Unit)?, quietly: Boolean = false) {
         if (then != null) afterPrepare = then
-        if (preparing) return
+        if (!quietly) setLoading(true, "Getting editing ready…")
+        if (preparing) { quiet = quiet && quietly; return }
         preparing = true
-        setLoading(true, "Getting editing ready…")
-        lifecycleScope.launch {
+        quiet = quietly
+        lifecycleScope.launch(safe) {
             val result = withContext(Dispatchers.IO) { PdfOpener.open(this@PdfEditorActivity, source, null) }
             // opened off the main thread: Android lets only one PDF be opened or drawn at a time, so it can wait
             val fresh = if (result is OpenResult.Ok && result.pdf.displayFile.absolutePath != pdf?.displayFile?.absolutePath)
                 PageRenderer.open(result.pdf.displayFile) else null
+            // searching or selecting text right now: don't pull the page away, swap when that's finished
+            try { while (quiet && (searching || textBar.visibility == View.VISIBLE)) kotlinx.coroutines.delay(300) }
+            catch (e: kotlinx.coroutines.CancellationException) { fresh?.close(); throw e }
             preparing = false
             needsFull = false
             setLoading(false, null)
             val next = afterPrepare
             afterPrepare = null
             if (result is OpenResult.Ok) {
-                upgrade(result.pdf, fresh)
+                upgrade(result.pdf, fresh, tell = !quiet)
                 if (result.pdf.editable) next?.invoke()
-            } else {
+            } else if (!quiet) {
                 Ui.note(this@PdfEditorActivity, "This PDF can be read, but it can't be edited", long = true)
             }
         }
@@ -287,13 +299,17 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
 
     private fun open(password: String?) {
         setLoading(true, "Opening…")
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             // long documents: show the pages straight away, read the rest in the background
-            val quick = if (password == null) withContext(Dispatchers.IO) { PdfOpener.quickOpen(source) } else null
+            val quick = if (password == null && !betaMode) withContext(Dispatchers.IO) { PdfOpener.quickOpen(source) } else null
             if (quick != null) {
                 // just reading needs nothing more; editing data is read when an editing tool is first used
                 needsFull = true
                 show(quick, PageRenderer.open(quick.displayFile))
+                if (pdf === quick) {
+                    if (quick.geoms.size < PdfOpener.QUICK_PAGES) prepareEditing(null, quietly = true)
+                    else learnMore(quick)
+                }
                 return@launch
             }
             val result = withContext(Dispatchers.IO) { PdfOpener.open(this@PdfEditorActivity, source, password) }
@@ -311,6 +327,30 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
                         .show()
                 }
             }
+        }
+    }
+
+    /** A long document is on screen: now find the real size of its pages and its links, in the background. */
+    private fun learnMore(quick: OpenedPdf) {
+        lifecycleScope.launch(safe) {
+            kotlinx.coroutines.delay(500)
+            val sizes = withContext(Dispatchers.IO) { PdfOpener.measure(quick.file) }
+            if (pdf === quick && sizes != null && sizes.size == quick.geoms.size && sizes.indices.any {
+                    kotlin.math.abs(sizes[it].dispW - quick.geoms[it].dispW) > 0.5f || kotlin.math.abs(sizes[it].dispH - quick.geoms[it].dispH) > 0.5f }) {
+                pdf = quick.withGeoms(sizes)
+                doc.setSizes(sizes)
+            }
+            if (quick.file.length() > PdfOpener.LINKS_BYTES || pdf?.preliminary != true) return@launch
+            val links = withContext(Dispatchers.IO) {
+                searchLock.withLock {
+                    try {
+                        val open = searchDoc
+                        if (open != null) PdfOpener.readLinks(open)
+                        else com.tom_roush.pdfbox.pdmodel.PDDocument.load(quick.file, "", PdfOpener.memory()).use { PdfOpener.readLinks(it) }
+                    } catch (e: Throwable) { emptyMap() }
+                }
+            }
+            if (pdf?.preliminary == true && pdf?.file == quick.file) doc.links = links
         }
     }
 
@@ -347,6 +387,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             doc.post { if (betaMode) analyzeAround(doc.currentPage()) }
         }
         doc.setDocument(p.geoms, r, p.widgets, items)
+        doc.links = p.links
         if (restorePage > 0) { val rp = restorePage; doc.post { doc.goToPage(rp) } }
         restorePage = -1
         record()
@@ -381,7 +422,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     }
 
     /** Swaps the instant preview for the fully read document, staying on the same page. */
-    private fun upgrade(full: OpenedPdf, fresh: PageRenderer?) {
+    private fun upgrade(full: OpenedPdf, fresh: PageRenderer?, tell: Boolean) {
         val old = pdf ?: run { fresh?.close(); return }
         val keep = doc.currentPage()
         val sameFile = full.displayFile.absolutePath == old.displayFile.absolutePath
@@ -396,8 +437,11 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
                 pdf = full
                 Storage.markInUse(full.displayFile)
                 resetSearch()
-                doc.setDocument(full.geoms, r, full.widgets, items)
-                doc.post { doc.goToPage(keep) }
+                if (sameSizes) doc.setDocument(full.geoms, r, full.widgets, items, samePages = true)
+                else {
+                    doc.setDocument(full.geoms, r, full.widgets, items)
+                    doc.post { doc.goToPage(keep) }
+                }
             }
             !sameSizes -> {
                 pdf = full
@@ -414,7 +458,19 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         doc.drawAllValues = !full.valuesBaked && full.fields.isNotEmpty()
         docSub.text = "${full.geoms.size} page${if (full.geoms.size == 1) "" else "s"}" +
             if (full.fields.isNotEmpty()) " · ${full.fields.size} form fields" else ""
-        if (!full.editable) Ui.note(this, "This PDF can be viewed, but it can't be edited", long = true)
+        doc.links = full.links
+        // undo goes back to the form's own values, which weren't known until now
+        if (!dirty && items.isEmpty()) {
+            history.clear(); hIndex = -1
+            record()
+            savedIndex = hIndex
+            dirty = false
+        }
+        if (full.fields.isNotEmpty() && old.fields.isEmpty()) {
+            formBanner.visibility = View.VISIBLE
+            formBanner.postDelayed({ formBanner.visibility = View.GONE }, 5000)
+        }
+        if (!full.editable && tell) Ui.note(this, "This PDF can be viewed, but it can't be edited", long = true)
     }
 
     private fun requireEditable(retry: (() -> Unit)? = null): Boolean {
@@ -458,7 +514,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private fun signatureColour(item: SignatureItem) {
         SigColors.pick(this, "Signature colour", item.original, item.ink) { ink ->
             if (ink == item.ink) return@pick
-            lifecycleScope.launch {
+            lifecycleScope.launch(safe) {
                 val file = withContext(Dispatchers.IO) { SigColors.colouredCopy(this@PdfEditorActivity, item.original, ink) }
                 val i = items.indexOf(item)
                 if (i < 0) return@launch
@@ -517,7 +573,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         Ui.note(this, "Finding text on this page…")
         r.renderPage(page, 2200, stillWanted = { true }) { bmp ->
             if (bmp == null) { textJobs.remove(page); doc.setPageWords(page, emptyList()); return@renderPage }
-            lifecycleScope.launch {
+            lifecycleScope.launch(safe) {
                 val words = withContext(Dispatchers.IO) {
                     try {
                         Ocr.words(this@PdfEditorActivity, bmp).map { w ->
@@ -592,6 +648,41 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         setFullscreen(!fullscreen)
     }
 
+    /** A link in the PDF: another page opens straight away; a web address is shown first, so nothing opens by surprise. */
+    override fun onLinkTapped(link: PdfLink) {
+        if (tapClosedEdit) { tapClosedEdit = false; return }
+        if (pdf == null || searching || typing != null) return
+        if (link.uri == null) {
+            val from = doc.currentPage()
+            doc.goToPage(link.page)
+            if (link.page == from) return
+            val bar = com.google.android.material.snackbar.Snackbar.make(doc, "Page ${link.page + 1}", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+            bar.setAction("Back to page ${from + 1}") { doc.goToPage(from) }
+            if (dock.visibility == View.VISIBLE) bar.anchorView = dock
+            bar.show()
+            return
+        }
+        var address = link.uri
+        if (!Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(address)) address = if ('@' in address && '/' !in address) "mailto:$address" else "https://$address"
+        val uri = android.net.Uri.parse(address)
+        val kind = uri.scheme?.lowercase() ?: ""
+        val b = MaterialAlertDialogBuilder(this)
+            .setTitle(when (kind) { "mailto" -> "Write an e-mail?"; "tel" -> "Call this number?"; else -> "Open this link?" })
+            .setMessage(address.removePrefix("mailto:").removePrefix("tel:"))
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Copy") { _, _ -> if (ShareText.copy(this, "link", address.removePrefix("mailto:").removePrefix("tel:"))) Ui.note(this, "Copied") }
+        // other kinds (files on the sender's computer, scripts) can't or shouldn't be opened
+        if (kind in setOf("http", "https", "mailto", "tel", "sms", "geo", "market")) b.setPositiveButton("Open") { _, _ ->
+            val i = when (kind) {
+                "mailto" -> Intent(Intent.ACTION_SENDTO, uri)
+                "tel" -> Intent(Intent.ACTION_DIAL, uri)
+                else -> Intent(Intent.ACTION_VIEW, uri)
+            }
+            try { startActivity(i) } catch (_: Throwable) { Ui.note(this, "No app on this phone can open this link") }
+        }
+        b.show()
+    }
+
     // ---------------- Edit PDF (beta) ----------------
 
     private var betaMode = false
@@ -600,7 +691,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     private val layoutJobs = HashMap<Int, kotlinx.coroutines.Deferred<PageLayout?>>()
     private val pageBitmaps = LinkedHashMap<String, android.graphics.Bitmap>()
     /** Where a "replace picture" should go once a photo is picked. */
-    private var pendingImageRect: Pair<Int, android.graphics.RectF>? = null
+    private var pendingImageRect: Triple<Int, android.graphics.RectF, EditItem>? = null
 
     private fun enterBeta() {
         if (!requireEditable { enterBeta() }) return
@@ -673,7 +764,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         val p = pdf ?: return
         for (i in (page - 1)..(page + 1)) {
             if (i !in p.geoms.indices) continue
-            lifecycleScope.launch {
+            lifecycleScope.launch(safe) {
                 val lay = layoutFor(i) ?: return@launch
                 if (betaMode) doc.setPickOutlines(i, lay.lines.map { it.rect }, lay.images.map { it.rect })
             }
@@ -739,7 +830,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     override fun onPagePick(page: Int, fx: Float, fy: Float) {
         if (!betaMode) return
         val p = pdf ?: return
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val lay = layoutFor(page)
             if (lay == null) { Ui.note(this@PdfEditorActivity, "Couldn't read this page"); return@launch }
             val slopX = 10 * resources.displayMetrics.density / doc.pageScreenWidth(page)
@@ -979,12 +1070,15 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         return false
     }
 
+    private var startingType: kotlinx.coroutines.Job? = null
     private var typingBold = false
     private var typingItalic = false
 
     private fun startTyping(lay: PageLayout, line: TextLine) {
         commitEdit()
-        lifecycleScope.launch {
+        // a second tap while the first one is being looked at doesn't start a second box
+        if (startingType?.isActive == true) return
+        startingType = lifecycleScope.launch(safe) {
             val (bold, italic) = detectStyle(lay, line)
             typingBold = bold; typingItalic = italic
             // part of a paragraph: edit the whole paragraph, so a sentence across lines can be changed or deleted
@@ -996,6 +1090,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             val (text, flags) = if (whole) joinLinesStyled(block) else Pair(line.text, line.charFlags)
             val item = buildReplacement(lay.page, if (whole) block else listOf(line), text, line.font, bold, italic,
                 align = if (whole) BetaEdit.blockAlign(block, g) else BetaEdit.lineAlign(lay, line, g), context = lay.lines)
+            if (!betaMode || typing != null) return@launch   // left Edit PDF meanwhile
             item.marks = originalMarks(item, flags)
             typingMarks = item.marks.joinToString { "${it.start}-${it.end}-${it.flags}" }
             items.add(item)
@@ -1205,7 +1300,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         val lay = typingLay ?: return
         val line = typingLine ?: return
         val old = typing ?: return
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val lines = if (whole && typingPara.size > 1) typingPara else listOf(line)
             val (text, flags) = if (whole) joinLinesStyled(lines) else Pair(line.text, line.charFlags)
             val g = pdf!!.geoms[lay.page]
@@ -1345,7 +1440,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         MaterialAlertDialogBuilder(this)
             .setTitle("Picture")
             .setItems(opts) { _, which ->
-                lifecycleScope.launch {
+                lifecycleScope.launch(safe) {
                     val g = p.geoms[img.page]
                     val bmp = pageBitmap(img.page, 2000)
                     val r = android.graphics.RectF(img.rect)
@@ -1369,10 +1464,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
                             hintOnce("beta_img_hint", "Drag to move · pinch or the blue dot to resize · rotate with the round handle")
                         }
                         1 -> {
-                            items.add(coverItem)
-                            record()
                             doc.pickFocus = null
-                            pendingImageRect = Pair(img.page, r)
+                            pendingImageRect = Triple(img.page, r, coverItem)
                             pickImage.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }
                         else -> {
@@ -1429,7 +1522,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         var cancelled = false
         val dlg = MaterialAlertDialogBuilder(this).setTitle("Replacing…").setView(view)
             .setNegativeButton("Stop") { _, _ -> cancelled = true }.setCancelable(false).show()
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val n = p.geoms.size
             bar.isIndeterminate = false
             bar.max = n
@@ -1651,7 +1744,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         val start = doc.currentPage().coerceIn(0, n - 1)
         findProgress.visibility = View.VISIBLE
         findCount.text = ""
-        findJob = lifecycleScope.launch {
+        findJob = lifecycleScope.launch(safe) {
             // start on the page being read, then wrap around
             for (k in 0 until n) {
                 val page = (start + k) % n
@@ -2485,7 +2578,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         toolButton(bar, "Shapes", R.drawable.ic_shapes, ActiveTool.SHAPE) { editing { setTool(ActiveTool.SHAPE) } }
         toolButton(bar, "Whiteout", R.drawable.ic_eraser, ActiveTool.WHITEOUT) { editing { setTool(ActiveTool.WHITEOUT) } }
         toolButton(bar, "Image", R.drawable.ic_image) {
-            editing { setTool(ActiveTool.NONE); pickImage.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            editing { setTool(ActiveTool.NONE); pendingImageRect = null; pickImage.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         }
         toolButton(bar, "Stamp", R.drawable.ic_stamp) { editing { setTool(ActiveTool.NONE); stampDialog() } }
         dockDivider(bar)
@@ -2919,7 +3012,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         setLoading(true, if (dirty) "Applying your edits…" else "Preparing…")
         val snapshot = items.map { it.copy() }
         val includeEdits = dirty
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val base = withContext(Dispatchers.IO) {
                 try {
                     if (includeEdits) Storage.newWorkFile(this@PdfEditorActivity, "pdf").also { PdfSaver.save(p, it, snapshot, false) }
@@ -2929,7 +3022,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             setLoading(false, null)
             if (base == null) { Ui.note(this@PdfEditorActivity, "Could not prepare the PDF", long = true); return@launch }
             ShareSheet.compress(this@PdfEditorActivity, base, displayName) { compressed ->
-                lifecycleScope.launch {
+                lifecycleScope.launch(safe) {
                     val writable = inLibrary() || withContext(Dispatchers.IO) { canWriteBack() }
                     showSaveSheet(writable, thenOrganize = false, thenShare = false, thenFinish = false, prepared = compressed)
                 }
@@ -2973,7 +3066,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             }
             return
         }
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val writable = inLibrary() || withContext(Dispatchers.IO) { canWriteBack() }
             showSaveSheet(writable, thenOrganize, thenShare, thenFinish, thenTools = thenTools)
         }
@@ -3082,7 +3175,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         doc.select(null)
         setLoading(true, "Saving…")
         val snapshot = items.map { it.copy() }
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val result = withContext(Dispatchers.IO) {
                 try {
                     val tmp = if (overwrite) Storage.newWorkFile(this@PdfEditorActivity, "pdf") else target
@@ -3103,6 +3196,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
                         else Storage.uniquePdf(this@PdfEditorActivity, baseName()).also { target.copyTo(it, overwrite = true) }
                     Triple(kept, exported, copied)
                 } catch (e: Throwable) {
+                    // a half-written copy isn't left behind
+                    if (!overwrite) target.delete()
                     null
                 }
             }

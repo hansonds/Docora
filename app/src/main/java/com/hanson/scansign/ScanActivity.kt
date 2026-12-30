@@ -347,7 +347,7 @@ class ScanActivity : BaseActivity() {
         if (uris.isEmpty()) return@registerForActivityResult
         val n = uris.size
         showBusy("Getting your pages…", if (n == 1) "1 page" else "$n pages")
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { hideBusy() }) {
             val origs = withContext(Dispatchers.IO) { uris.mapNotNull { u -> Storage.copyUriToWork(this@ScanActivity, u, "jpg") } }
             if (origs.isEmpty()) { hideBusy(); return@launch }
             // Best scanner apps don't stop to ask which look to use — they just apply a sensible
@@ -385,13 +385,18 @@ class ScanActivity : BaseActivity() {
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build()
-        GmsDocumentScanning.getClient(options).getStartScanIntent(this)
-            .addOnSuccessListener { sender -> aiLauncher.launch(IntentSenderRequest.Builder(sender).build()) }
-            .addOnFailureListener {
-                // no Google Play services / unsupported device: use the built-in camera
-                Ui.note(this, "AI scanner not available on this phone — using the built-in camera", long = true)
-                cameraLauncher.launch(CameraActivity.intent(this, CameraActivity.MODE_DOC, ScanSession.pages.size))
-            }
+        // the answer can come after this screen was closed: then there is nothing left to open
+        fun open(go: () -> Unit) { if (!isFinishing && !isDestroyed) try { go() } catch (_: Throwable) {} }
+        fun builtIn() = open {
+            // no Google Play services / unsupported device: use the built-in camera
+            Ui.note(this, "AI scanner not available on this phone — using the built-in camera", long = true)
+            cameraLauncher.launch(CameraActivity.intent(this, CameraActivity.MODE_DOC, ScanSession.pages.size))
+        }
+        try {
+            GmsDocumentScanning.getClient(options).getStartScanIntent(this)
+                .addOnSuccessListener { sender -> open { aiLauncher.launch(IntentSenderRequest.Builder(sender).build()) } }
+                .addOnFailureListener { builtIn() }
+        } catch (_: Throwable) { builtIn() }
     }
 
     private fun openGallery() {
@@ -401,7 +406,7 @@ class ScanActivity : BaseActivity() {
     private fun importUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         showBusy("Importing photos…", if (uris.size == 1) "1 photo" else "${uris.size} photos")
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { hideBusy() }) {
             val files = withContext(Dispatchers.IO) {
                 uris.mapNotNull { Storage.copyUriToWork(this@ScanActivity, it, "jpg") }
             }
@@ -561,8 +566,10 @@ class ScanActivity : BaseActivity() {
             val result = withContext(Dispatchers.IO) {
                 try {
                     val out = Storage.uniquePdf(this@ScanActivity, name)
-                    PdfTools.imagesToPdf(this@ScanActivity, images, out, size, quality, margin, layout, searchable) { done, total ->
-                        if (total > 1) runOnUiThread { busyText?.text = "page ${minOf(done + 1, total)} of $total" }
+                    Storage.writing(out) {
+                        PdfTools.imagesToPdf(this@ScanActivity, images, out, size, quality, margin, layout, searchable) { done, total ->
+                            if (total > 1) runOnUiThread { busyText?.text = "page ${minOf(done + 1, total)} of $total" }
+                        }
                     }
                     val exported = Storage.exportToDownloads(this@ScanActivity, out)
                     Pair(out, exported)

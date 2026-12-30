@@ -249,7 +249,7 @@ object PageTranslate {
         class Done(val from: String?, val note: String?, val tFile: File?, val oFile: File?, val wPt: Float, val hPt: Float)
         val done = HashMap<Int, Done>()
         val working = HashMap<Int, String>()      // page → what is happening now
-        val liveDir = File(a.cacheDir, "translated/live").apply { deleteRecursively(); mkdirs() }
+        val liveDir = File(a.cacheDir, "translated/live_${System.nanoTime()}").apply { mkdirs() }
         var gen = 0
         val views = object : android.util.LruCache<String, Bitmap>(
             min(96L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 5).toInt()
@@ -586,7 +586,8 @@ object PageTranslate {
             worker?.cancel(); worker = null
             synchronized(cache) { cache.clear() }
             done.clear(); working.clear(); views.evictAll(); declined = false
-            Thread { liveDir.listFiles()?.forEach { it.delete() } }.start()
+            val keep = "g$gen-"   // pages of the new language may already be arriving
+            Thread { liveDir.listFiles()?.forEach { if (!it.name.startsWith(keep)) it.delete() } }.start()
             showOriginal = false
             adapter.notifyDataSetChanged()
             tools()
@@ -752,6 +753,7 @@ object PageTranslate {
                     // finished pages go to a temporary file instead of memory, so long documents fit on any phone
                     val pd = PDDocument(PdfOpener.memory())
                     var translatedAny = false
+                    var skipped = 0
                     try {
                         for ((n, page) in pages.withIndex()) {
                             val left = if (n == 0) "" else {
@@ -764,13 +766,16 @@ object PageTranslate {
                             val d = done[page]?.takeIf { it.wPt > 0f && (it.tFile != null || it.note?.contains("isn't downloaded") != true) }
                             val wPt: Float; val hPt: Float; val pic: Bitmap
                             if (d != null) {
-                                pic = withContext(Dispatchers.IO) { (d.tFile ?: d.oFile)?.let { decode(it, 0) } } ?: continue
+                                val got = withContext(Dispatchers.IO) { (d.tFile ?: d.oFile)?.let { decode(it, 0) } }
+                                if (got == null) { skipped++; continue }
+                                pic = got
                                 wPt = d.wPt; hPt = d.hPt
                                 if (d.tFile != null) translatedAny = true
                             } else {
                                 val r = translate(page, true) { busy(tag + it) }
                                 if (r.note != null && r.note.contains("isn't downloaded")) { busy(null); note(r.note); return@launch }
-                                val src = r.src ?: continue
+                                val src = r.src
+                                if (src == null) { skipped++; continue }
                                 pic = r.translated ?: src.bitmap
                                 wPt = src.wPt; hPt = src.hPt
                                 if (r.translated != null) translatedAny = true
@@ -787,12 +792,13 @@ object PageTranslate {
                         busy("Saving…")
                         val base = docName.removeSuffix(".pdf").removeSuffix(".PDF")
                         val file = withContext(Dispatchers.IO) {
-                            Storage.uniquePdf(a, "$base (${Translator.name(to)})").also { pd.save(it) }
+                            Storage.uniquePdf(a, "$base (${Translator.name(to)})").also { f -> Storage.writing(f) { pd.save(it) } }
                         }
                         busy(null)
                         MaterialAlertDialogBuilder(a)
                             .setTitle("Saved")
-                            .setMessage("${file.name}\n\nA new PDF with the translated pages. Your original PDF is unchanged.")
+                            .setMessage("${file.name}\n\nA new PDF with the translated pages. Your original PDF is unchanged." +
+                                if (skipped > 0) "\n\n$skipped page${if (skipped == 1) "" else "s"} couldn't be read and ${if (skipped == 1) "is" else "are"} missing." else "")
                             .setPositiveButton("Open") { _, _ -> dlg.dismiss(); openPdf(file) }
                             .setNeutralButton("Share") { _, _ -> Storage.sharePdf(a, file) }
                             .setNegativeButton("Done", null)

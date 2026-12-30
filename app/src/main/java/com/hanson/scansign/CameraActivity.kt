@@ -154,6 +154,7 @@ class CameraActivity : BaseActivity() {
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
+            if (isDestroyed || isFinishing) return@addListener
             val provider = try { future.get() } catch (e: Exception) {
                 Ui.note(this, "Camera not available", long = true)
                 finish()

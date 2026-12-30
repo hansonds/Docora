@@ -59,6 +59,8 @@ object ShareApp {
 
     /** Draws the share picture (1080 × 1350) and saves it in the cache. */
     private fun makeCard(c: Context): File {
+        val out = File(File(c.cacheDir, "share/app${BuildConfig.VERSION_CODE}").apply { mkdirs() }, "Docora.jpg")
+        if (out.length() > 0) return out   // already drawn
         val w = 1080; val h = 1350
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val cv = Canvas(bmp)
@@ -136,8 +138,6 @@ object ShareApp {
         l.textSize = 34f; l.typeface = Typeface.DEFAULT; l.color = Color.argb(220, 255, 255, 255)
         cv.drawText("Scan the code or tap the link", qx + qs + 56f, qy + 132f, l)
 
-        val dir = File(c.cacheDir, "share").apply { mkdirs() }
-        val out = File(dir, "Docora.jpg")
         out.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         bmp.recycle()
         return out

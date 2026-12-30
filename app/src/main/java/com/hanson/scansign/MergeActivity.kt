@@ -106,16 +106,23 @@ class MergeActivity : BaseActivity() {
         findViewById<View>(R.id.emptyIconBox).background = IconTiles.gradient(this, IconTiles.Hue.TEAL.top, IconTiles.Hue.TEAL.bottom, 28f)
         mergeBtn.setOnClickListener { askName() }
 
-        val files = intent.getStringArrayExtra(EXTRA_FILES) ?: emptyArray()
-        val names = intent.getStringArrayExtra(EXTRA_NAMES) ?: emptyArray()
+        // files added or moved here are kept if Android rebuilds this screen
+        val files = savedInstanceState?.getStringArray(EXTRA_FILES) ?: intent.getStringArrayExtra(EXTRA_FILES) ?: emptyArray()
+        val names = savedInstanceState?.getStringArray(EXTRA_NAMES) ?: intent.getStringArrayExtra(EXTRA_NAMES) ?: emptyArray()
         files.forEachIndexed { i, p -> entries.add(Entry(File(p), names.getOrElse(i) { File(p).name })) }
         adapter.notifyDataSetChanged()
         loadDetails()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArray(EXTRA_FILES, entries.map { it.file.absolutePath }.toTypedArray())
+        outState.putStringArray(EXTRA_NAMES, entries.map { it.name }.toTypedArray())
+    }
+
     private fun add(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this)) {
             val added = withContext(Dispatchers.IO) {
                 uris.mapNotNull { u ->
                     val f = Storage.copyUriToWork(this@MergeActivity, u, "pdf") ?: return@mapNotNull null
@@ -123,6 +130,7 @@ class MergeActivity : BaseActivity() {
                 }
             }
             entries.addAll(added)
+            if (added.size < uris.size) Ui.toast(this@MergeActivity, "${uris.size - added.size} file(s) couldn't be opened")
             adapter.notifyDataSetChanged()
             loadDetails()
         }
@@ -196,7 +204,7 @@ class MergeActivity : BaseActivity() {
         val files = entries.map { it.file }
         Ui.runJob(this, "Merging", {
             val out = Storage.uniquePdf(this, name)
-            PdfTools.merge(files, out)
+            Storage.writing(out) { PdfTools.merge(files, it) }
             Pair(out, Storage.exportToDownloads(this, out))
         }) { (out, exported) -> Ui.showSaved(this, out, exported) }
     }

@@ -31,7 +31,7 @@ class SettingsActivity : BaseActivity() {
             ScanFilter.AUTO -> "Removes shadows, keeps colour only when the page has colour (recommended)"
             ScanFilter.ORIGINAL -> "Keeps the photo exactly as captured"
             ScanFilter.MAGIC -> "Removes shadows and brightens, always in colour"
-            ScanFilter.GRAY -> "Greyscale, no shadow removal"
+            ScanFilter.GRAY -> "Removes shadows, always in greyscale"
             ScanFilter.BW -> "Pure black & white, sharpest for printed text"
         }
         val current = Settings.defaultFilter(this)

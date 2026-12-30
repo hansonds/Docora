@@ -137,8 +137,8 @@ class RatioCropView @JvmOverloads constructor(
                 val dy = (e.y - lastY) / scale
                 lastX = e.x; lastY = e.y
                 if (active == 4) {
-                    val ox = dx.coerceIn(-crop.left, b.width - crop.right)
-                    val oy = dy.coerceIn(-crop.top, b.height - crop.bottom)
+                    val ox = min(max(dx, -crop.left), max(-crop.left, b.width - crop.right))
+                    val oy = min(max(dy, -crop.top), max(-crop.top, b.height - crop.bottom))
                     crop.offset(ox, oy)
                 } else {
                     resizeFromCorner(active, dx, dy, b)
@@ -167,7 +167,7 @@ class RatioCropView @JvmOverloads constructor(
         val ay = if (sy > 0) crop.top else crop.bottom
         val maxW = if (sx > 0) b.width - ax else ax
         val maxH = if (sy > 0) b.height - ay else ay
-        w = w.coerceIn(minW, min(maxW, maxH * aspect))
+        w = min(max(w, minW), min(maxW, maxH * aspect)).coerceAtLeast(1f)
         val h = w / aspect
         crop.set(
             if (sx > 0) ax else ax - w,

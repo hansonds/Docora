@@ -215,7 +215,7 @@ class ToolsActivity : BaseActivity() {
     private fun saveJob(title: String, outName: String, extra: (File) -> String = { "" }, work: (File, Progress) -> Unit) {
         Ui.runJob(this, title, { p ->
             val out = Storage.uniquePdf(this, outName)
-            work(out, p)
+            Storage.writing(out) { work(it, p) }
             Pair(out, Storage.exportToDownloads(this, out))
         }) { (out, exported) -> Ui.showSaved(this, out, exported, extra(out)) }
     }
@@ -255,7 +255,7 @@ class ToolsActivity : BaseActivity() {
                         Ui.runJob(this, "Splitting", { p ->
                             rs.mapIndexed { i, r ->
                                 val out = Storage.uniquePdf(this, "${input.base}_${r.first + 1}-${r.last + 1}")
-                                PdfTools.organize(input.file, r.map { PageOp(it) }, out)
+                                Storage.writing(out) { PdfTools.organize(input.file, r.map { PageOp(it) }, it) }
                                 Storage.exportToDownloads(this, out)
                                 p(i + 1, rs.size)
                                 out

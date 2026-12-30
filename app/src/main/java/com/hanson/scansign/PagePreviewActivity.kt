@@ -203,6 +203,21 @@ class PagePreviewActivity : BaseActivity() {
         }
     }
 
+    /** Too little memory for a page: say so and let the user go on. */
+    private val safe by lazy {
+        Ui.guard(this) {
+            progress.visibility = View.GONE
+            pageBusy = false; cropBusy = false
+            if (applyingAll) {
+                applyingAll = false
+                filterScroll.alpha = 1f; actionRow.alpha = 1f
+                btnLeft.isEnabled = true; btnRight.isEnabled = true
+                pager.isUserInputEnabled = true
+                hint.text = viewHint
+            }
+        }
+    }
+
     private fun lookName(f: ScanFilter) = if (f == ScanFilter.ORIGINAL) "As scanned" else f.label
 
     private fun updateTitle(pos: Int) {
@@ -231,7 +246,7 @@ class PagePreviewActivity : BaseActivity() {
         filterGroup.removeAllViews()
         thumbCards.clear()
         val page = ScanSession.pages[pos]
-        thumbJob = lifecycleScope.launch {
+        thumbJob = lifecycleScope.launch(safe) {
             val thumbs = withContext(Dispatchers.Default) {
                 // a small cut-out is plenty for the thumbnails
                 val small = PageRender.base(page, 900) ?: return@withContext null
@@ -305,7 +320,7 @@ class PagePreviewActivity : BaseActivity() {
         highlight(f)
         applyJob?.cancel()
         progress.visibility = View.VISIBLE
-        applyJob = lifecycleScope.launch {
+        applyJob = lifecycleScope.launch(safe) {
             val out = withContext(Dispatchers.Default) {
                 val base = fullBase(page) ?: return@withContext null
                 PageRender.save(this@PagePreviewActivity, base, f)
@@ -335,7 +350,7 @@ class PagePreviewActivity : BaseActivity() {
         pager.isUserInputEnabled = false
         progress.visibility = View.VISIBLE
         val pages = ScanSession.pages.toList()
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             var done = 0
             for (p in pages) {
                 done++
@@ -376,7 +391,7 @@ class PagePreviewActivity : BaseActivity() {
         pageBusy = true
         applyRow.visibility = View.GONE
         progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val r = withContext(Dispatchers.Default) { PageRender.rotate(this@PagePreviewActivity, page) }
             progress.visibility = View.GONE
             pageBusy = false
@@ -433,7 +448,7 @@ class PagePreviewActivity : BaseActivity() {
         hint.text = "Drag the corners or edges to fit the page"
         cropBusy = true
         progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val loaded = withContext(Dispatchers.Default) {
                 val bmp = ImageUtils.load(page.original) ?: return@withContext null
                 val quad = page.quad?.let { CropCorners.fromNorm(it, bmp.width, bmp.height) }
@@ -469,7 +484,7 @@ class PagePreviewActivity : BaseActivity() {
         if (cropBusy) return
         cropBusy = true
         progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val quad = withContext(Dispatchers.Default) { Scanner.detect(bmp) }
             progress.visibility = View.GONE
             cropBusy = false
@@ -483,7 +498,7 @@ class PagePreviewActivity : BaseActivity() {
         if (cropBusy) return
         cropBusy = true
         progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val rotated = withContext(Dispatchers.Default) { ImageUtils.rotate(bmp, 90f, recycleSrc = false) }
             val quad = withContext(Dispatchers.Default) { Scanner.detect(rotated) }
             cropSource = rotated
@@ -505,7 +520,7 @@ class PagePreviewActivity : BaseActivity() {
         val turned = cropTurns != 0
         cropBusy = true
         progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        lifecycleScope.launch(safe) {
             val result = withContext(Dispatchers.Default) {
                 val warped = Scanner.warp(src, quad)
                 val file = PageRender.save(this@PagePreviewActivity, warped, look)
@@ -545,7 +560,7 @@ class PagePreviewActivity : BaseActivity() {
             val key = page.page.absolutePath
             holder.image.tag = key
             holder.image.setImageDrawable(null)
-            lifecycleScope.launch {
+            lifecycleScope.launch(safe) {
                 val bmp = withContext(Dispatchers.IO) { ImageUtils.load(page.page, 1600) }
                 if (holder.image.tag == key) holder.image.setImageBitmap(bmp)
             }

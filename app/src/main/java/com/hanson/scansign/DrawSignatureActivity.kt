@@ -49,10 +49,13 @@ class DrawSignatureActivity : BaseActivity() {
 
         findViewById<MaterialButton>(R.id.btnClear).setOnClickListener { pad.clear() }
         findViewById<MaterialButton>(R.id.btnUndo).setOnClickListener { pad.undo() }
+        var saving = false
         findViewById<MaterialButton>(R.id.btnSave).setOnClickListener {
+            if (saving) return@setOnClickListener
             val bmp = pad.export()
             if (bmp == null) { Ui.toast(this, "Draw your signature first"); return@setOnClickListener }
-            lifecycleScope.launch {
+            saving = true
+            lifecycleScope.launch(Ui.guard(this) { saving = false }) {
                 val out = File(Storage.signatureDir(this@DrawSignatureActivity), "sig_${System.currentTimeMillis()}.png")
                 withContext(Dispatchers.IO) { ImageUtils.savePng(SigColors.fit43(bmp), out) }
                 setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_OUT, out.absolutePath))

@@ -10,7 +10,14 @@ import kotlin.math.max
 object ImageUtils {
 
     /** Loads an image, applies its EXIF rotation, and keeps the longest side under [maxSide]. */
-    fun load(file: File, maxSide: Int = 3200): Bitmap? {
+    fun load(file: File, maxSide: Int = 3200): Bitmap? = try {
+        decode(file, maxSide)
+    } catch (e: OutOfMemoryError) {
+        // phones with little memory: a smaller picture instead of failing
+        if (maxSide > 800) load(file, maxSide / 2) else null
+    }
+
+    private fun decode(file: File, maxSide: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

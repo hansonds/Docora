@@ -229,8 +229,8 @@ object BetaEdit {
         }
     }
 
-    private val boldCache = HashMap<PDFont, Boolean>()
-    private val italicCache = HashMap<PDFont, Boolean>()
+    private val boldCache = java.util.Collections.synchronizedMap(java.util.WeakHashMap<PDFont, Boolean>())
+    private val italicCache = java.util.Collections.synchronizedMap(java.util.WeakHashMap<PDFont, Boolean>())
 
     private fun isBold(f: PDFont?): Boolean {
         f ?: return false

@@ -20,7 +20,7 @@ object TextRender {
     // phone — some phones (custom system fonts) ignore bold / italic requests — and the saved PDF
     // uses exactly the same letters as the screen.
     private var assets: android.content.res.AssetManager? = null
-    private val faces = HashMap<String, Typeface>()
+    private val faces = java.util.concurrent.ConcurrentHashMap<String, Typeface>()
 
     private var cacheDir: java.io.File? = null
 

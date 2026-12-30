@@ -39,6 +39,19 @@ object Ui {
     }
 
     /**
+     * For background work started with launch(...): an unexpected error (usually too little memory for a
+     * very large page) shows a message and runs [onFail], instead of closing Docora.
+     */
+    fun guard(a: android.app.Activity, onFail: () -> Unit = {}) = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        android.util.Log.e("Docora", "background work failed", e)
+        a.runOnUiThread {
+            if (a.isDestroyed) return@runOnUiThread
+            try { onFail() } catch (_: Throwable) {}
+            note(a, if (e is OutOfMemoryError) "Not enough memory for this — close other apps and try again" else "Something went wrong. Please try again.", long = true)
+        }
+    }
+
+    /**
      * Runs [work] on a background thread with a progress dialog. [work] receives a progress callback.
      * Errors are shown as a friendly message.
      */
@@ -48,6 +61,9 @@ object Ui {
         val bar = view.findViewById<LinearProgressIndicator>(R.id.progressBar)
         text.text = "$title…"
         val dlg = MaterialAlertDialogBuilder(a).setTitle(title).setView(view).setCancelable(false).show()
+        // turning the phone would restart the screen and lose this job: keep it as it is until it's done
+        val turn = a.requestedOrientation
+        try { a.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED } catch (_: Throwable) {}
         a.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
@@ -66,9 +82,10 @@ object Ui {
                 }
             }
             try { dlg.dismiss() } catch (_: Throwable) {}
+            try { a.requestedOrientation = turn } catch (_: Throwable) {}
             result.onSuccess(done).onFailure { e ->
                 val msg = when (e) {
-                    is InvalidPasswordException -> "This PDF is password-protected. Unlock it first with the Unlock tool (or check the password)."
+                    is InvalidPasswordException, is SecurityException -> "This PDF is password-protected. Unlock it first with the Unlock tool (or check the password)."
                     is OutOfMemoryError -> "The file is too large to process on this phone."
                     else -> "Something went wrong: ${e.message ?: e.javaClass.simpleName}"
                 }
@@ -147,8 +164,9 @@ object Ui {
 
     /** Sends a PDF to the Android print system (printers, Save as PDF, etc.). */
     fun print(a: AppCompatActivity, file: File, name: String = file.name) {
-        val pm = a.getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
-        pm.print(name, object : android.print.PrintDocumentAdapter() {
+        val pm = a.getSystemService(android.content.Context.PRINT_SERVICE) as? android.print.PrintManager
+        if (pm == null) { note(a, "Printing isn't available on this phone"); return }
+        try { pm.print(name, object : android.print.PrintDocumentAdapter() {
             override fun onLayout(
                 old: android.print.PrintAttributes?, new: android.print.PrintAttributes?,
                 cancel: android.os.CancellationSignal?, cb: LayoutResultCallback, extras: android.os.Bundle?
@@ -164,16 +182,24 @@ object Ui {
                 pages: Array<out android.print.PageRange>?, dest: android.os.ParcelFileDescriptor,
                 cancel: android.os.CancellationSignal?, cb: WriteResultCallback
             ) {
-                try {
-                    file.inputStream().use { input ->
-                        java.io.FileOutputStream(dest.fileDescriptor).use { input.copyTo(it) }
+                // in the background: a large file takes seconds, and the screen must not freeze meanwhile
+                val main = android.os.Handler(android.os.Looper.getMainLooper())
+                Thread {
+                    val problem = try {
+                        file.inputStream().use { input ->
+                            java.io.FileOutputStream(dest.fileDescriptor).use { input.copyTo(it) }
+                        }
+                        null
+                    } catch (e: Exception) { e }
+                    main.post {
+                        try {
+                            if (problem == null) cb.onWriteFinished(arrayOf(android.print.PageRange.ALL_PAGES))
+                            else cb.onWriteFailed(problem.message)
+                        } catch (_: Throwable) {}
                     }
-                    cb.onWriteFinished(arrayOf(android.print.PageRange.ALL_PAGES))
-                } catch (e: Exception) {
-                    cb.onWriteFailed(e.message)
-                }
+                }.start()
             }
-        }, null)
+        }, null) } catch (_: Throwable) { note(a, "Printing isn't available on this phone") }
     }
 
     /** Screen width in dp (phones ~360-430, tablets 600+). */

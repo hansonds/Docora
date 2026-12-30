@@ -228,6 +228,9 @@ class FormField(
 /** Where a field appears on a page. [onValue] is the "checked" state name for checkboxes / radio buttons. */
 class FormWidget(val field: FormField, val page: Int, val rect: RectF, val onValue: String?)
 
+/** A clickable area on a page (page fractions): a web / mail / phone address, or a page of this document. */
+class PdfLink(val rect: RectF, val uri: String?, val page: Int)
+
 class OpenedPdf(
     /** File that PDFBox edits and saves from (decrypted / repaired copy if needed). */
     val file: File,
@@ -240,8 +243,12 @@ class OpenedPdf(
     val widgets: List<FormWidget>,
     val editable: Boolean,
     /** Shown straight away while the full version (forms, editing) is prepared in the background. */
-    val preliminary: Boolean = false
-)
+    val preliminary: Boolean = false,
+    /** Links of each page. */
+    val links: Map<Int, List<PdfLink>> = emptyMap()
+) {
+    fun withGeoms(g: List<PageGeom>) = OpenedPdf(file, displayFile, valuesBaked, g, fields, widgets, editable, preliminary, links)
+}
 
 sealed class OpenResult {
     class Ok(val pdf: OpenedPdf) : OpenResult()
@@ -256,16 +263,20 @@ object PdfOpener {
 
     /** Above this many pages the reader opens instantly and prepares editing in the background. */
     const val QUICK_PAGES = 150
+    private const val QUICK_BYTES = 3L * 1024 * 1024
+    /** Links of a long document are only looked up in files up to this size (it means reading the whole file). */
+    const val LINKS_BYTES = 60L * 1024 * 1024
 
     /**
      * Instant view of a long document with the phone's own PDF renderer (no parsing): every page is
      * assumed to be the size of page 1 until the full open has measured them. Null when not worth it.
      */
     fun quickOpen(src: File): OpenedPdf? = try {
+        // smaller documents too when the file is large (scans, photos): reading all of it first takes seconds
         ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             PdfRenderer(fd).use { r ->
                 val n = r.pageCount
-                if (n < QUICK_PAGES) return null
+                if (n < QUICK_PAGES && (n < 2 || src.length() < QUICK_BYTES)) return null
                 val p = r.openPage(0)
                 val g = try { PageGeom(0f, 0f, p.width.toFloat().coerceAtLeast(1f), p.height.toFloat().coerceAtLeast(1f), 0) } finally { p.close() }
                 OpenedPdf(src, src, false, List(n) { g }, emptyList(), emptyList(), editable = false, preliminary = true)
@@ -275,12 +286,76 @@ object PdfOpener {
         null   // password-protected or unusual: use the normal open
     }
 
+    /** The real size of every page (the quick view assumes they're all like page 1). Null if it can't be read. */
+    suspend fun measure(src: File): List<PageGeom>? = try {
+        ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { r ->
+                val out = ArrayList<PageGeom>(r.pageCount)
+                for (i in 0 until r.pageCount) {
+                    // give way now and then: only one thread at a time can use Android's PDF engine
+                    if (i % 8 == 7) kotlinx.coroutines.delay(4)
+                    val p = r.openPage(i)
+                    try { out.add(PageGeom(0f, 0f, p.width.toFloat().coerceAtLeast(1f), p.height.toFloat().coerceAtLeast(1f), 0)) } finally { p.close() }
+                }
+                out
+            }
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        null
+    }
+
+    /** All links of the document. [geoms] = the page sizes of the same document. */
+    fun readLinks(doc: PDDocument, geoms: List<PageGeom> = readGeoms(doc)): Map<Int, List<PdfLink>> {
+        val out = HashMap<Int, List<PdfLink>>()
+        var pageIndex: java.util.IdentityHashMap<COSDictionary, Int>? = null
+        fun indexOf(p: com.tom_roush.pdfbox.pdmodel.PDPage): Int {
+            val m = pageIndex ?: java.util.IdentityHashMap<COSDictionary, Int>().also { map ->
+                var i = 0
+                for (pg in doc.pages) map[pg.cosObject] = i++
+                pageIndex = map
+            }
+            return m[p.cosObject] ?: -1
+        }
+        fun pageOf(d: com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination?): Int {
+            val pd = when (d) {
+                is com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination -> d
+                is com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination -> doc.documentCatalog.findNamedDestinationPage(d)
+                else -> null
+            } ?: return -1
+            return pd.page?.let { indexOf(it) } ?: pd.pageNumber
+        }
+        var i = -1
+        for (page in doc.pages) {
+            i++
+            val g = geoms.getOrNull(i) ?: break
+            val annots = try { page.annotations } catch (_: Throwable) { continue }
+            val list = ArrayList<PdfLink>()
+            for (a in annots) {
+                if (a !is PDAnnotationLink || a.isHidden) continue
+                try {
+                    val r = a.rectangle ?: continue
+                    val frac = g.userRectToFrac(r.lowerLeftX, r.lowerLeftY, r.upperRightX, r.upperRightY)
+                    val act = a.action
+                    val uri = (act as? com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI)?.uri?.trim()?.takeIf { it.isNotEmpty() }
+                    val target = if (uri != null) -1 else pageOf(
+                        (act as? com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo)?.destination ?: if (act == null) a.destination else null)
+                    if (uri != null || target in geoms.indices) list.add(PdfLink(frac, uri, target))
+                } catch (_: Throwable) {}
+            }
+            if (list.isNotEmpty()) out[i] = list
+        }
+        return out
+    }
+
     /** Opens any PDF: handles passwords, encryption and damaged files. Call off the main thread. */
     fun open(ctx: Context, src: File, password: String?): OpenResult {
         var renderFile = src
         var geoms: List<PageGeom>? = null
         var fields: List<FormField> = emptyList()
         var widgets: List<FormWidget> = emptyList()
+        var links: Map<Int, List<PdfLink>> = emptyMap()
         var editable = true
         var displayFile: File? = null
         var valuesBaked = false
@@ -299,6 +374,7 @@ object PdfOpener {
                 val (f, w) = readForm(doc, pageGeoms)
                 fields = f
                 widgets = w
+                links = try { readLinks(doc, pageGeoms) } catch (_: Throwable) { emptyMap() }
                 // Android's renderer doesn't draw form values or annotations: bake them into a display copy.
                 // (Not for very long books without forms: rewriting thousands of pages takes too long.)
                 if (fields.isNotEmpty() || (doc.numberOfPages <= 500 && hasVisibleAnnotations(doc))) {
@@ -340,7 +416,7 @@ object PdfOpener {
         if (g.isEmpty()) return OpenResult.Error("This PDF has no pages.")
         var disp = displayFile ?: renderFile
         if (disp != renderFile && !canRender(disp)) { disp = renderFile; valuesBaked = false }
-        return OpenResult.Ok(OpenedPdf(renderFile, disp, valuesBaked, g, fields, widgets, editable))
+        return OpenResult.Ok(OpenedPdf(renderFile, disp, valuesBaked, g, fields, widgets, editable, links = links))
     }
 
     private fun skipAnnot(a: PDAnnotation): Boolean =
@@ -451,12 +527,18 @@ object PdfOpener {
         val fields = ArrayList<FormField>()
         val widgets = ArrayList<FormWidget>()
         var annotPageIndex: HashMap<COSDictionary, Int>? = null
+        var pageTable: java.util.IdentityHashMap<COSDictionary, Int>? = null
 
         fun pageOf(w: PDAnnotationWidget): Int {
             val p = w.page
             if (p != null) {
-                val i = doc.pages.indexOf(p)
-                if (i >= 0) return i
+                // looked up in a table: searching the whole document for each field made big forms slow to open
+                val t = pageTable ?: java.util.IdentityHashMap<COSDictionary, Int>().also { map ->
+                    var i = 0
+                    for (pg in doc.pages) map[pg.cosObject] = i++
+                    pageTable = map
+                }
+                t[p.cosObject]?.let { return it }
             }
             // widget without /P: build an index once
             val idx = annotPageIndex ?: HashMap<COSDictionary, Int>().also { map ->

@@ -28,15 +28,38 @@ object Ocr {
         runCatching { Script.valueOf(Settings.prefs(ctx).getString(Settings.OCR_SCRIPT, Script.LATIN.name)!!) }
             .getOrDefault(Script.LATIN)
 
-    private fun client(s: Script): TextRecognizer = when (s) {
+    private fun create(s: Script): TextRecognizer = when (s) {
         Script.LATIN -> TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         Script.DEVANAGARI -> TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
     }
 
+    // the recogniser is kept between pages (starting it takes time) and closed when unused for a while
+    private var live: TextRecognizer? = null
+    private var liveScript: Script? = null
+    private var users = 0
+    private val idle = android.os.Handler(android.os.Looper.getMainLooper())
+    private val closeIdle = Runnable { synchronized(this) { if (users == 0) { try { live?.close() } catch (_: Throwable) {}; live = null } } }
+
+    private fun <T> using(ctx: Context, block: (TextRecognizer) -> T): T {
+        val s = script(ctx)
+        val c = synchronized(this) {
+            idle.removeCallbacks(closeIdle)
+            if (live == null || (liveScript != s && users == 0)) {
+                try { live?.close() } catch (_: Throwable) {}
+                live = null
+                live = create(s); liveScript = s
+            }
+            users++
+            live!!
+        }
+        try { return block(c) } finally {
+            synchronized(this) { users--; if (users == 0) idle.postDelayed(closeIdle, 20_000) }
+        }
+    }
+
     /** Recognises text; returns the full text and the individual lines with positions. */
     fun recognize(ctx: Context, bmp: Bitmap): Pair<String, List<OcrLine>> {
-        val c = client(script(ctx))
-        try {
+        return using(ctx) { c ->
             val result = Tasks.await(c.process(InputImage.fromBitmap(bmp, 0)))
             val lines = ArrayList<OcrLine>()
             for (block in result.textBlocks) {
@@ -45,16 +68,13 @@ object Ocr {
                     if (line.text.isNotBlank()) lines.add(OcrLine(line.text, box))
                 }
             }
-            return Pair(result.text, lines)
-        } finally {
-            try { c.close() } catch (_: Throwable) {}
+            Pair(result.text, lines)
         }
     }
 
     /** Words with positions, in reading order (for selecting text on a page). */
     fun words(ctx: Context, bmp: Bitmap): List<OcrWord> {
-        val c = client(script(ctx))
-        try {
+        return using(ctx) { c ->
             val result = Tasks.await(c.process(InputImage.fromBitmap(bmp, 0)))
             val out = ArrayList<OcrWord>()
             for (block in result.textBlocks) for (line in block.lines) {
@@ -64,9 +84,7 @@ object Ocr {
                     out.add(OcrWord(e.text, box, i == els.size - 1))
                 }
             }
-            return out
-        } finally {
-            try { c.close() } catch (_: Throwable) {}
+            out
         }
     }
 }

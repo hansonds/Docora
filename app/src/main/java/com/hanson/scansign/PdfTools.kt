@@ -294,6 +294,12 @@ object PdfTools {
                 page.rotation = (((rot0 + op.rot) % 360) + 360) % 360
                 tree.add(page)
             }
+            // pages left out are emptied: bookmarks and links may still point to them, and would
+            // otherwise keep their whole content (hidden, but in the file) in the new PDF
+            for (p in orig) if (p !in used) {
+                val d = p.cosObject
+                for (k in d.keySet().toList()) if (k != COSName.TYPE) d.removeItem(k)
+            }
             doc.save(out)
         }
     }
@@ -311,11 +317,12 @@ object PdfTools {
                         val sp = doc.getPage(i)
                         val np = PDPage(COSDictionary(sp.cosObject))
                         np.resources = sp.resources; np.mediaBox = sp.mediaBox; np.cropBox = sp.cropBox; np.rotation = sp.rotation
+                        ownAnnotations(np)
                         dst.addPage(np)
                     }
                     val name = if (end - start == 1) "${baseName}_p${start + 1}" else "${baseName}_p${start + 1}-$end"
                     val f = Storage.uniquePdf(ctx, name)
-                    dst.save(f)
+                    Storage.writing(f) { dst.save(it) }
                     outs.add(f)
                 }
                 start = end
@@ -323,6 +330,30 @@ object PdfTools {
             }
         }
         return outs
+    }
+
+    /**
+     * Gives a page copied to another PDF its own notes and web links. The originals point back to
+     * their page, and through it to the whole old document, which made every split file as large as that.
+     */
+    private fun ownAnnotations(page: PDPage) {
+        val old = page.cosObject.getDictionaryObject(COSName.ANNOTS) as? com.tom_roush.pdfbox.cos.COSArray ?: return
+        val own = com.tom_roush.pdfbox.cos.COSArray()
+        for (i in 0 until old.size()) {
+            val a = old.getObject(i) as? COSDictionary ?: continue
+            val kind = a.getNameAsString(COSName.SUBTYPE)
+            if (kind == "Popup") continue
+            val c = COSDictionary(a)
+            for (k in listOf("Popup", "IRT", "Parent", "StructParent")) c.removeItem(COSName.getPDFName(k))
+            if (kind == "Link") {
+                val act = c.getDictionaryObject(COSName.A) as? COSDictionary
+                if (act?.getNameAsString(COSName.S) != "URI") continue   // leads to a page of the old document
+            }
+            c.setItem(COSName.P, page.cosObject)
+            own.add(c)
+        }
+        page.cosObject.removeItem(COSName.getPDFName("B"))
+        if (own.size() == 0) page.cosObject.removeItem(COSName.ANNOTS) else page.cosObject.setItem(COSName.ANNOTS, own)
     }
 
     // ---------------- compress ----------------

@@ -37,7 +37,11 @@ class OpenPdfActivity : Activity() {
                 startActivity(open)
             } catch (e: SecurityException) {
                 // couldn't pass on write access: open read-only
-                startActivity(open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                try {
+                    startActivity(open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                } catch (_: Throwable) {
+                    Ui.note(this, "The other app didn't allow this PDF to be opened", long = true)
+                }
             }
         }
         finish()

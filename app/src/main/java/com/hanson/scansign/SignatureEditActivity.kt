@@ -101,7 +101,7 @@ class SignatureEditActivity : BaseActivity() {
         val path = intent.getStringExtra(EXTRA_SRC)
         if (path == null) { finish(); return }
         progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { finish() }) {
             val p = withContext(Dispatchers.Default) {
                 val bmp = ImageUtils.load(File(path), 1600) ?: return@withContext null
                 SignatureProcessor(bmp).also { bmp.recycle() }
@@ -124,7 +124,7 @@ class SignatureEditActivity : BaseActivity() {
         val color = ink
         sensLabel.text = "Background removal (${sensitivity.progress * 100 / sensitivity.max}%)"
         job?.cancel()
-        job = lifecycleScope.launch {
+        job = lifecycleScope.launch(Ui.guard(this) { progress.visibility = View.GONE }) {
             delay(60)
             progress.visibility = View.VISIBLE
             val bmp = withContext(Dispatchers.Default) { p.render(t, color, bold) }
@@ -134,13 +134,17 @@ class SignatureEditActivity : BaseActivity() {
         }
     }
 
+    private var saving = false
+
     private fun save() {
+        if (saving) return
         val bmp = result ?: return
         if (bmp.width <= 4 && bmp.height <= 4) {
             Ui.note(this, "No ink found — move the slider right", long = true)
             return
         }
-        lifecycleScope.launch {
+        saving = true
+        lifecycleScope.launch(Ui.guard(this) { saving = false }) {
             val out = File(Storage.signatureDir(this@SignatureEditActivity), "sig_${System.currentTimeMillis()}.png")
             withContext(Dispatchers.IO) { ImageUtils.savePng(SigColors.fit43(bmp), out) }
             Ui.note(this@SignatureEditActivity, "Signature saved")

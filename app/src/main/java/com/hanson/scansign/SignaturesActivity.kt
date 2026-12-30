@@ -51,7 +51,7 @@ class SignaturesActivity : BaseActivity() {
     private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@registerForActivityResult
         progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        lifecycleScope.launch(Ui.guard(this) { progress.visibility = View.GONE }) {
             val f = withContext(Dispatchers.IO) { Storage.copyUriToWork(this@SignaturesActivity, uri, "jpg") }
             val ready = if (f == null) null else withContext(Dispatchers.IO) { addTransparent(f) }
             progress.visibility = View.GONE
@@ -366,7 +366,7 @@ class SignaturesActivity : BaseActivity() {
     private fun sharePng(f: File) {
         // share a copy with a friendly name; image/png keeps the file untouched when the receiver supports files
         val out = File(File(cacheDir, "share").apply { mkdirs() }, pngName())
-        f.copyTo(out, overwrite = true)
+        try { f.copyTo(out, overwrite = true) } catch (_: Throwable) { Ui.note(this, "Could not share this signature", long = true); return }
         val uri = Storage.uriFor(this, out)
         val i = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"

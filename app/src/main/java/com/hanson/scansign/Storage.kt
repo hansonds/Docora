@@ -53,8 +53,10 @@ object Storage {
                 if (f.delete()) freed += len
             }
         }
+        // coloured signature copies placed on pages: long unused ones go
+        File(ctx.filesDir, "sigcolor").listFiles()?.forEach { if (now - it.lastModified() > 30L * 24 * 60 * 60 * 1000) it.delete() }
         val cache = ctx.cacheDir
-        for (name in listOf("work", "share", "translated", "pdffonts")) File(cache, name).takeIf { it.isDirectory }?.let { sweep(it) }
+        for (name in listOf("work", "share", "translated", "pdffonts", "thumbs")) File(cache, name).takeIf { it.isDirectory }?.let { sweep(it) }
         // loose files at the top: the PDF being opened, the PDF library's temporary buffers
         cache.listFiles()?.filter { it.isFile && (it.name == "opening.pdf" || it.name.endsWith(".tmp") || it.name.startsWith("PDFBox")) }
             ?.forEach { f ->
@@ -78,8 +80,15 @@ object Storage {
 
     fun cleanName(name: String): String {
         val n = name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").removeSuffix(".pdf")
-        return n.ifBlank { defaultName() }
+        // the phone allows 255 bytes per file name (Malayalam, Hindi… letters take 3 each): leave room for "(2).pdf"
+        var cut = n
+        while (cut.toByteArray().size > 200) cut = cut.dropLast(1)
+        if (cut.isNotEmpty() && cut.last().isHighSurrogate()) cut = cut.dropLast(1)
+        return cut.trim().ifBlank { defaultName() }
     }
+
+    /** Runs [write] on [out]; if it fails, a half-written file isn't left behind in the list. */
+    inline fun <T> writing(out: File, write: (File) -> T): T = try { write(out) } catch (e: Throwable) { out.delete(); throw e }
 
     /** Returns a file in the PDF folder that does not exist yet. */
     fun uniquePdf(ctx: Context, baseName: String): File {

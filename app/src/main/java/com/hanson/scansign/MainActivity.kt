@@ -31,6 +31,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -53,7 +54,10 @@ class MainActivity : BaseActivity() {
             try {
                 contentResolver.takePersistableUriPermission(uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                // a read-only place (e.g. some cloud apps): keep at least reading
+                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            }
             openExternalPdf(uri)
         }
     }
@@ -108,7 +112,7 @@ class MainActivity : BaseActivity() {
             startActivity(ScanActivity.intent(this, ScanActivity.START_CAMERA))
         }
         tile(R.id.tileOpen, R.drawable.ic_folder, IconTiles.Hue.BLUE, "Open PDF", "View, edit, sign, fill") {
-            openPdf.launch(arrayOf("application/pdf"))
+            pickPdf()
         }
         tile(R.id.tileImport, R.drawable.ic_photo, IconTiles.Hue.TEAL, "From photos", "Turn images into PDF") {
             startActivity(ScanActivity.intent(this, ScanActivity.START_GALLERY))
@@ -173,7 +177,7 @@ class MainActivity : BaseActivity() {
         i ?: return
         when (i.action) {
             "com.hanson.scansign.action.SCAN" -> { startActivity(ScanActivity.intent(this, ScanActivity.START_CAMERA)); return }
-            "com.hanson.scansign.action.OPEN" -> { openPdf.launch(arrayOf("application/pdf")); return }
+            "com.hanson.scansign.action.OPEN" -> { pickPdf(); return }
             "com.hanson.scansign.action.TOOLS" -> { startActivity(Intent(this, ToolsActivity::class.java)); return }
         }
         val uri: Uri? = when (i.action) {
@@ -184,6 +188,10 @@ class MainActivity : BaseActivity() {
             else -> null
         }
         if (uri != null) openExternalPdf(uri)
+    }
+
+    private fun pickPdf() {
+        try { openPdf.launch(arrayOf("application/pdf")) } catch (_: Throwable) { Ui.note(this, "No file picker available on this phone") }
     }
 
     private fun openExternalPdf(uri: Uri) {
@@ -334,7 +342,28 @@ class MainActivity : BaseActivity() {
             .show()
     }
 
-    private fun pageCountAndThumb(f: File): Pair<Int, Bitmap?> = try {
+    /** The first page's picture and the number of pages, kept on the phone so the list shows at once next time. */
+    private fun pageCountAndThumb(f: File): Pair<Int, Bitmap?> {
+        val kept = File(File(cacheDir, "thumbs").apply { mkdirs() }, java.util.UUID.nameUUIDFromBytes(cacheKey(f).toByteArray()).toString())
+        try {
+            if (kept.length() > 4) java.io.DataInputStream(kept.inputStream().buffered()).use { i ->
+                val n = i.readInt()
+                val b = android.graphics.BitmapFactory.decodeStream(i)
+                if (b != null) { kept.setLastModified(System.currentTimeMillis()); return Pair(n, b) }
+            }
+        } catch (_: Throwable) {}
+        val made = drawThumb(f)
+        val b = made.second
+        if (b != null) try {
+            java.io.DataOutputStream(kept.outputStream().buffered()).use { o -> o.writeInt(made.first); b.compress(Bitmap.CompressFormat.JPEG, 85, o) }
+        } catch (_: Throwable) { kept.delete() }
+        return made
+    }
+
+    /** Two at a time: drawing every file's picture at once would hold up a PDF being opened meanwhile. */
+    private val thumbTurn = kotlinx.coroutines.sync.Semaphore(2)
+
+    private fun drawThumb(f: File): Pair<Int, Bitmap?> = try {
         ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             val r = PdfRenderer(fd)
             try {
@@ -356,7 +385,7 @@ class MainActivity : BaseActivity() {
                 r.close()
             }
         }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Pair(0, null)
     }
 
@@ -405,7 +434,7 @@ class MainActivity : BaseActivity() {
             } else {
                 holder.thumb.setImageDrawable(null)
                 lifecycleScope.launch {
-                    val (n, bmp) = withContext(Dispatchers.IO) { pageCountAndThumb(f) }
+                    val (n, bmp) = thumbTurn.withPermit { withContext(Dispatchers.IO) { pageCountAndThumb(f) } }
                     pageCounts[key] = n
                     if (bmp != null) thumbCache[key] = bmp
                     if (holder.thumb.tag == key) {
