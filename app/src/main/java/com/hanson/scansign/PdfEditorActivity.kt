@@ -187,10 +187,10 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         pagePill.setOnClickListener { pagesSheet() }
         textBar = findViewById(R.id.textBar)
         findViewById<MaterialButton>(R.id.selCopy).setOnClickListener {
-            (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                .setPrimaryClip(android.content.ClipData.newPlainText("text", selText))
-            Ui.note(this, "Copied")
-            doc.clearTextSelection()
+            if (ShareText.copy(this, "text", selText)) {
+                Ui.note(this, "Copied")
+                doc.clearTextSelection()
+            }
         }
         findViewById<MaterialButton>(R.id.selAll).setOnClickListener { doc.selectAllText() }
         findViewById<MaterialButton>(R.id.selTranslate).setOnClickListener {
@@ -199,9 +199,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             TranslateSheet.disclaimer(this) { TranslateSheet.show(this, "Selected text") { text } }
         }
         findViewById<MaterialButton>(R.id.selShare).setOnClickListener {
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, selText)
-            }, "Share text"))
+            ShareText.share(this, displayName, selText, "Share text")
         }
         setupToolbarMenu()
         setupTools()
@@ -265,13 +263,16 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         setLoading(true, "Getting editing ready…")
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { PdfOpener.open(this@PdfEditorActivity, source, null) }
+            // opened off the main thread: Android lets only one PDF be opened or drawn at a time, so it can wait
+            val fresh = if (result is OpenResult.Ok && result.pdf.displayFile.absolutePath != pdf?.displayFile?.absolutePath)
+                PageRenderer.open(result.pdf.displayFile) else null
             preparing = false
             needsFull = false
             setLoading(false, null)
             val next = afterPrepare
             afterPrepare = null
             if (result is OpenResult.Ok) {
-                upgrade(result.pdf)
+                upgrade(result.pdf, fresh)
                 if (result.pdf.editable) next?.invoke()
             } else {
                 Ui.note(this@PdfEditorActivity, "This PDF can be read, but it can't be edited", long = true)
@@ -292,12 +293,12 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             if (quick != null) {
                 // just reading needs nothing more; editing data is read when an editing tool is first used
                 needsFull = true
-                show(quick)
+                show(quick, PageRenderer.open(quick.displayFile))
                 return@launch
             }
             val result = withContext(Dispatchers.IO) { PdfOpener.open(this@PdfEditorActivity, source, password) }
             when (result) {
-                is OpenResult.Ok -> show(result.pdf)
+                is OpenResult.Ok -> show(result.pdf, PageRenderer.open(result.pdf.displayFile))
                 OpenResult.NeedPassword -> askPassword(false)
                 OpenResult.WrongPassword -> askPassword(true)
                 is OpenResult.Error -> {
@@ -328,10 +329,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
             .show()
     }
 
-    private fun show(p: OpenedPdf) {
-        val r = try {
-            PageRenderer(p.displayFile)
-        } catch (e: Throwable) {
+    private fun show(p: OpenedPdf, r: PageRenderer?) {
+        if (r == null) {
             setLoading(false, null)
             Ui.note(this, "Can't display this PDF", long = true)
             finish()
@@ -382,8 +381,8 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
     }
 
     /** Swaps the instant preview for the fully read document, staying on the same page. */
-    private fun upgrade(full: OpenedPdf) {
-        val old = pdf ?: return
+    private fun upgrade(full: OpenedPdf, fresh: PageRenderer?) {
+        val old = pdf ?: run { fresh?.close(); return }
         val keep = doc.currentPage()
         val sameFile = full.displayFile.absolutePath == old.displayFile.absolutePath
         val sameSizes = full.geoms.size == old.geoms.size && full.geoms.indices.all {
@@ -391,7 +390,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         }
         when {
             !sameFile -> {
-                val r = try { PageRenderer(full.displayFile) } catch (e: Throwable) { return }
+                val r = fresh ?: return
                 renderer?.close()
                 renderer = r
                 pdf = full

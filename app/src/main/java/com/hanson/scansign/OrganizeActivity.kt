@@ -1,5 +1,7 @@
 package com.hanson.scansign
 
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -92,15 +94,15 @@ class OrganizeActivity : BaseActivity() {
         action(bar, "Extract", R.drawable.ic_split) { extract() }
         action(bar, "Select all", R.drawable.ic_check) { selectAll() }
 
-        try {
-            val r = PageRenderer(src)
-            renderer = r
-            for (i in 0 until r.pageCount) ops.add(PageOp(i))
-            findViewById<View>(R.id.progress).visibility = View.GONE
-            adapter.notifyDataSetChanged()
-            updateTitle()
-        } catch (e: Throwable) {
-            MaterialAlertDialogBuilder(this).setTitle("Can't open")
+        lifecycleScope.launch {
+            val r = PageRenderer.open(src)
+            if (r != null) {
+                renderer = r
+                for (i in 0 until r.pageCount) ops.add(PageOp(i))
+                findViewById<View>(R.id.progress).visibility = View.GONE
+                adapter.notifyDataSetChanged()
+                updateTitle()
+            } else MaterialAlertDialogBuilder(this@OrganizeActivity).setTitle("Can't open")
                 .setMessage("This PDF can't be opened here. If it has a password, remove it first with the Remove password tool.")
                 .setPositiveButton("OK") { _, _ -> finish() }.setCancelable(false).show()
         }
@@ -164,6 +166,7 @@ class OrganizeActivity : BaseActivity() {
     }
 
     private fun addBlank() {
+        if (ops.isEmpty()) return   // still opening
         val lastSel = ops.indexOfLast { it.id in selected }
         val at = if (lastSel >= 0) lastSel + 1 else ops.size
         ops.add(at, PageOp(-1))
@@ -191,6 +194,7 @@ class OrganizeActivity : BaseActivity() {
     }
 
     private fun save() {
+        if (ops.isEmpty()) return   // still opening
         if (!changed) { Ui.toast(this, "No changes to save"); return }
         Ui.runJob(this, "Saving", {
             val base = if (name.endsWith("_organized")) name else "${name}_organized"

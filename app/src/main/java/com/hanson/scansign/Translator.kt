@@ -350,12 +350,15 @@ object Translator {
      * actually used (so Devanagari is never taken for English, Cyrillic for Spanish, …).
      */
     fun guessAll(texts: List<String?>): List<Guess> {
-        val client = LanguageIdentification.getClient(LanguageIdentificationOptions.Builder().setConfidenceThreshold(0.05f).build())
+        // if the detector can't start, the writing system alone decides
+        val client = try {
+            LanguageIdentification.getClient(LanguageIdentificationOptions.Builder().setConfidenceThreshold(0.05f).build())
+        } catch (_: Throwable) { null }
         try {
             return texts.map { t ->
                 if (t.isNullOrBlank() || t.count { it.isLetter() } < 2) return@map Guess(null, 0f)
                 val script = Scripts.of(t)
-                val cands = try {
+                val cands = if (client == null) emptyList() else try {
                     Tasks.await(client.identifyPossibleLanguages(t.take(2000)))
                         .mapNotNull { c ->
                             val tag = c.languageTag
@@ -369,7 +372,7 @@ object Translator {
                     ?: Guess(null, 0f)
             }
         } finally {
-            client.close()
+            try { client?.close() } catch (_: Throwable) {}
         }
     }
 

@@ -26,6 +26,22 @@ class PageRenderer(file: File) {
 
     val pageCount: Int = renderer.pageCount
 
+    companion object {
+        /** Opens [file] in the background (null if it can't be opened); closed again if the screen went away meanwhile. */
+        suspend fun open(file: File): PageRenderer? {
+            var r: PageRenderer? = null
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { r = PageRenderer(file) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                r?.close()
+                throw e
+            } catch (_: Throwable) {
+                return null
+            }
+            return r
+        }
+    }
+
     /**
      * Renders a whole page to [widthPx] wide. [stillWanted] is checked on the worker thread
      * just before rendering so stale requests (page scrolled away) are skipped cheaply.

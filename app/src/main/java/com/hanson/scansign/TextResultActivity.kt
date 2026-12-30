@@ -1,7 +1,5 @@
 package com.hanson.scansign
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -53,19 +51,19 @@ class TextResultActivity : BaseActivity() {
         setContentView(R.layout.activity_text_result)
         findViewById<MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener { finish() }
         text = findViewById(R.id.text)
+        // not kept in the screen's saved state (the pages are read again anyway): long text there would
+        // go over Android's size limit and close the app when it's left
+        text.isSaveEnabled = false
         name = (intent.getStringExtra(EXTRA_NAME) ?: "text").removeSuffix(".pdf")
         findViewById<MaterialToolbar>(R.id.toolbar).subtitle = Ocr.script(this).label
         val bar = findViewById<LinearProgressIndicator>(R.id.progressBar)
         val ptext = findViewById<TextView>(R.id.progressText)
 
         findViewById<MaterialButton>(R.id.btnCopy).setOnClickListener {
-            (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(name, text.text))
-            Ui.toast(this, "Copied")
+            if (ShareText.copy(this, name, text.text.toString())) Ui.toast(this, "Copied")
         }
         findViewById<MaterialButton>(R.id.btnShare).setOnClickListener {
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text.text.toString())
-            }, "Share text"))
+            ShareText.share(this, name, text.text.toString(), "Share text")
         }
         findViewById<MaterialButton>(R.id.btnSave).setOnClickListener { saveTxt() }
 

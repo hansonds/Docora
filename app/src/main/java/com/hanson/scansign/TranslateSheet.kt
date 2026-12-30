@@ -1,7 +1,5 @@
 package com.hanson.scansign
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.view.Gravity
@@ -290,13 +288,10 @@ object TranslateSheet {
             if (src != null) { from = to; to = src; Translator.rememberTarget(a, to); run() }
         }
         copyBtn.setOnClickListener {
-            (a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("translation", result.text))
-            Ui.note(a, "Copied")
+            if (ShareText.copy(a, "translation", result.text.toString())) Ui.note(a, "Copied")
         }
         shareBtn.setOnClickListener {
-            a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, result.text.toString())
-            }, "Share translation"))
+            ShareText.share(a, "Translation", result.text.toString(), "Share translation")
         }
         sheet.setOnDismissListener { job?.cancel() }
 

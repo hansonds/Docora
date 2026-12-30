@@ -66,8 +66,10 @@ object Recents {
 
     private fun isCopy(ctx: Context, e: Entry) = e.file.parentFile?.absolutePath == dir(ctx).absolutePath
 
-    /** Remembers an opened PDF. Call from a background thread (it may copy the file). */
-    @Synchronized
+    /**
+     * Remembers an opened PDF. Call from a background thread (it may copy the file). The list is only
+     * locked for moments, never while copying: the home screen reads it and must not have to wait.
+     */
     fun record(ctx: Context, file: File, name: String, uri: Uri?, inLibrary: Boolean) {
         if (!file.exists()) return
         val key = when {
@@ -75,26 +77,36 @@ object Recents {
             uri != null -> uri.toString()
             else -> "name:$name:${file.length()}"
         }
-        val list = load(ctx)
-        // reopened from this list: just move it to the top
-        list.firstOrNull { it.path == file.absolutePath }?.let { e ->
-            list.remove(e)
-            list.add(0, Entry(e.key, e.name, e.path, e.uri, e.source, System.currentTimeMillis()))
-            save(ctx, list)
-            return
-        }
-        val old = list.firstOrNull { it.key == key }
+        if (moveToTop(ctx, file)) return
         // very large files (books) aren't copied again: the opened copy is remembered instead
         val path = if (inLibrary || file.length() > 60L * 1024 * 1024) file.absolutePath else {
-            // keep our own copy (replacing an older copy of the same document)
-            val target = old?.takeIf { isCopy(ctx, it) }?.file ?: File(dir(ctx), "r_${System.currentTimeMillis()}.pdf")
+            val target = File(dir(ctx), "r_${System.currentTimeMillis()}.pdf")
             try {
-                if (file.absolutePath != target.absolutePath) file.copyTo(target, overwrite = true)
-            } catch (_: Exception) { return }
+                file.copyTo(target, overwrite = true)
+            } catch (_: Exception) { target.delete(); return }
             target.absolutePath
         }
-        list.removeAll { it.key == key }
-        list.add(0, Entry(key, name, path, uri?.toString(), if (inLibrary) null else sourceName(ctx, uri), System.currentTimeMillis()))
+        add(ctx, Entry(key, name, path, uri?.toString(), if (inLibrary) null else sourceName(ctx, uri), System.currentTimeMillis()))
+    }
+
+    /** Reopened from this list: just move it to the top. */
+    @Synchronized
+    private fun moveToTop(ctx: Context, file: File): Boolean {
+        val list = load(ctx)
+        val e = list.firstOrNull { it.path == file.absolutePath } ?: return false
+        list.remove(e)
+        list.add(0, Entry(e.key, e.name, e.path, e.uri, e.source, System.currentTimeMillis()))
+        save(ctx, list)
+        return true
+    }
+
+    @Synchronized
+    private fun add(ctx: Context, new: Entry) {
+        val list = load(ctx)
+        // our older copy of the same document is replaced by the new one
+        list.filter { it.key == new.key && it.path != new.path && isCopy(ctx, it) }.forEach { it.file.delete() }
+        list.removeAll { it.key == new.key }
+        list.add(0, new)
         while (list.size > MAX) {
             val gone = list.removeAt(list.size - 1)
             if (isCopy(ctx, gone)) gone.file.delete()
