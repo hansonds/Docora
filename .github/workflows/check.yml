@@ -1,0 +1,27 @@
+name: Code check
+
+# Runs Android's own code checker (lint). Started by hand only; it never builds or releases anything.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: |
+          if [ -f ./gradlew ]; then chmod +x gradlew; G=./gradlew; else G=gradle; fi
+          $G :app:lintRelease --no-daemon --continue || true
+          python3 - <<'P'
+          import glob,xml.etree.ElementTree as E
+          for f in glob.glob('app/build/reports/lint-results*.xml'):
+              for i in E.parse(f).getroot():
+                  l=i.find('location'); print('LINT',i.get('severity'),i.get('id'),(l.get('file').split('/main/')[-1]+':'+str(l.get('line'))) if l is not None else '',i.get('message')[:260].replace('\n',' '))
+          P
