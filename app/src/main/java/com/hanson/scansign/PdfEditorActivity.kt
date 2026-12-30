@@ -271,6 +271,9 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         preparing = true
         quiet = quietly
         lifecycleScope.launch(safe) {
+            // the first page comes first; reading the rest starts once it's on screen
+            var waited = 0
+            while (quiet && !doc.pictureShown && waited < 8000) { kotlinx.coroutines.delay(60); waited += 60 }
             val result = withContext(Dispatchers.IO) { PdfOpener.open(this@PdfEditorActivity, source, null) }
             // opened off the main thread: Android lets only one PDF be opened or drawn at a time, so it can wait
             val fresh = if (result is OpenResult.Ok && result.pdf.displayFile.absolutePath != pdf?.displayFile?.absolutePath)
@@ -2601,7 +2604,7 @@ class PdfEditorActivity : BaseActivity(), PdfDocView.Listener {
         doc.pickMode = betaMode
         if (!picking) doc.pickFocus = null
         if (betaMode) betaHint.text = when (t) {
-            ActiveTool.BETA_IMAGE -> "Tap a picture to change it"
+            ActiveTool.BETA_IMAGE -> "Tap a picture"
             ActiveTool.BLACKOUT -> "Drag over private details"
             ActiveTool.WHITEOUT -> "Drag to erase"
             else -> "Tap text to change it"

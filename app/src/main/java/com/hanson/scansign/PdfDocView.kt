@@ -551,6 +551,9 @@ class PdfDocView @JvmOverloads constructor(
 
     val pageCount: Int get() = geoms.size
 
+    /** The page being looked at is really on screen (not just its empty sheet). */
+    val pictureShown: Boolean get() = baseCache.get(currentPage()) != null
+
     /** Same pages, now with exact page data and form fields (after a quick preview). */
     fun updateForm(geoms: List<PageGeom>, widgets: List<FormWidget>) {
         this.geoms = geoms
